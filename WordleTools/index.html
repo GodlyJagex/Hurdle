@@ -1,0 +1,1360 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>Wordle Practice Tool</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;700&display=swap">
+<style>
+/* Layout: single centered column; header, 6x5 board, on-screen keyboard; stats sheet overlays on demand. */
+:root {
+  --bg: #f4f5f7;
+  --fg: #1b1e24;
+  --muted: #6a707c;
+  --line: #d3d6dc;
+  --tile-border: #c3c7cf;
+  --tile-filled: #7b818c;
+  --correct: #3f8f5a;
+  --present: #c79a1f;
+  --absent: #767c87;
+  --key: #dfe2e7;
+  --key-fg: #1b1e24;
+  --panel: #ffffff;
+  --on-state: #ffffff;
+  --font-display: "Space Grotesk", "Helvetica Neue", Arial, sans-serif;
+  --font-body: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #121418; --fg: #eceef2; --muted: #9096a2; --line: #2b2f37;
+    --tile-border: #3a3f48; --tile-filled: #6a707c;
+    --correct: #3b8556; --present: #b08a22; --absent: #3b4049;
+    --key: #2a2e36; --key-fg: #eceef2; --panel: #1b1e24; --on-state: #ffffff;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #121418; --fg: #eceef2; --muted: #9096a2; --line: #2b2f37;
+  --tile-border: #3a3f48; --tile-filled: #6a707c;
+  --correct: #3b8556; --present: #b08a22; --absent: #3b4049;
+  --key: #2a2e36; --key-fg: #eceef2; --panel: #1b1e24; --on-state: #ffffff;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body {
+  background: var(--bg); color: var(--fg);
+  font-family: var(--font-body); font-size: 15px;
+  padding-block: 8px 16px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+.app { max-width: 480px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px; min-height: calc(100dvh - 40px); }
+header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+h1 { font-family: var(--font-display); font-weight: 700; font-size: 1.5rem; letter-spacing: .02em; margin: 0; text-wrap: balance; }
+.sub { color: var(--muted); font-size: .8rem; letter-spacing: .06em; text-transform: uppercase; margin-top: 2px; }
+.hbtns { display: flex; gap: 8px; }
+button { font: inherit; color: inherit; cursor: pointer; }
+button:focus-visible { outline: 2px solid var(--correct); outline-offset: 2px; }
+.pill { background: transparent; border: 1px solid var(--line); border-radius: 999px; padding: 7px 14px; font-weight: 500; font-size: .85rem; }
+.pill:hover { border-color: var(--muted); }
+.pill.primary { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+
+main { display: flex; flex-direction: column; align-items: center; gap: 22px; flex: 1; justify-content: center; }
+#boardWrap { width: 100%; overflow-x: auto; padding-bottom: 2px; }
+#board { display: grid; gap: 6px; margin: 0 auto; width: max(min(100%, calc(var(--cols, 5) * 66px)), calc(var(--cols, 5) * 30px)); }
+.row { display: grid; grid-template-columns: repeat(var(--len, 5), 1fr); gap: 6px; }
+.row.hurdle { grid-template-columns: repeat(var(--len, 5), 1fr) 8px repeat(2, 1fr); }
+.tile.cnt { border-style: dashed; }
+.tile.cnt[data-state] { border-style: solid; }
+.tile {
+  aspect-ratio: 1; display: grid; place-items: center;
+  border: 2px solid var(--line); border-radius: 4px;
+  font-family: var(--font-display); font-weight: 700; font-size: clamp(.8rem, calc(190px / var(--len, 5)), 2rem);
+  text-transform: uppercase; user-select: none;
+}
+.tile[data-filled="1"] { border-color: var(--tile-filled); }
+.tile[data-state] { color: var(--on-state); border-color: transparent; }
+.tile[data-state="correct"] { background: var(--correct); }
+.tile[data-state="present"] { background: var(--present); }
+.tile[data-state="absent"] { background: var(--absent); }
+.tile.pop { animation: pop .12s ease-out; }
+.tile.reveal { animation: flip .5s ease both; animation-delay: var(--d); }
+.row.shake { animation: shake .45s; }
+.row.win .tile { animation: hop .5s ease both; animation-delay: var(--d); }
+@keyframes pop { 50% { transform: scale(1.1); } }
+@keyframes flip { 0% { transform: rotateX(0); } 50% { transform: rotateX(90deg); } 100% { transform: rotateX(0); } }
+@keyframes shake { 20%, 60% { transform: translateX(-5px); } 40%, 80% { transform: translateX(5px); } }
+@keyframes hop { 40% { transform: translateY(-10px); } 70% { transform: translateY(2px); } }
+
+#kb { width: 100%; display: flex; flex-direction: column; gap: 6px; }
+.krow { display: flex; gap: 5px; justify-content: center; }
+.key {
+  flex: 1 1 0; min-width: 0; height: 52px; border: 0; border-radius: 5px;
+  background: var(--key); color: var(--key-fg);
+  font-weight: 600; font-size: .85rem; text-transform: uppercase; padding: 0;
+}
+.key.wide { flex: 1.6 1 0; font-size: .72rem; }
+.key.spacer { flex: .5 1 0; visibility: hidden; }
+.key[data-state] { color: var(--on-state); }
+.key[data-state="correct"] { background: var(--correct); }
+.key[data-state="present"] { background: var(--present); }
+.key[data-state="absent"] { background: var(--absent); }
+
+#toast {
+  position: fixed; left: 50%; top: calc(env(safe-area-inset-top, 0px) + 72px); transform: translateX(-50%);
+  background: var(--fg); color: var(--bg); padding: 10px 16px; border-radius: 6px;
+  font-weight: 600; font-size: .9rem; z-index: 20; max-width: calc(100vw - 32px); text-align: center;
+  opacity: 0; pointer-events: none; transition: opacity .15s;
+}
+#toast.show { opacity: 1; }
+
+#sheet { position: fixed; inset: 0; background: rgba(10,12,16,.55); display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 30; }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 22px; width: min(100%, 380px); display: flex; flex-direction: column; gap: 18px; max-height: 100%; overflow-y: auto; }
+.panel h2 { margin: 0; font-family: var(--font-display); font-size: 1.15rem; text-align: center; text-wrap: balance; }
+.reveal-word { text-align: center; color: var(--muted); }
+.reveal-word b { color: var(--fg); font-family: var(--font-display); letter-spacing: .12em; text-transform: uppercase; }
+.nums { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; text-align: center; }
+.nums b { display: block; font-family: var(--font-display); font-size: 1.6rem; font-variant-numeric: tabular-nums; }
+.nums span { font-size: .68rem; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+.dist { display: grid; grid-template-columns: 14px 1fr; gap: 5px 8px; align-items: center; font-size: .85rem; font-variant-numeric: tabular-nums; }
+.bar { background: var(--absent); color: #fff; min-width: 22px; padding: 1px 7px; text-align: right; font-weight: 600; border-radius: 3px; }
+.bar.hl { background: var(--correct); }
+.actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+.actions .pill { flex: 1 1 130px; }
+.help { color: var(--muted); font-size: .85rem; line-height: 1.5; margin: 0; }
+header { border-bottom: 0; padding-bottom: 0; }
+.tabs { display: flex; gap: 4px; margin-top: -8px; border-bottom: 1px solid var(--line); }
+.tab { padding: 10px 14px; text-decoration: none; color: var(--muted); font-weight: 600; font-size: .9rem; border-bottom: 2px solid transparent; margin-bottom: -1px; }
+.tab:hover { color: var(--fg); }
+.tab[aria-current="page"] { color: var(--fg); border-bottom-color: var(--correct); }
+.tab:focus-visible, .chip:focus-visible { outline: 2px solid var(--correct); outline-offset: 2px; }
+.app.wide { max-width: 860px; }
+#viewData { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
+.dintro h2 { font-family: var(--font-display); margin: 0 0 4px; font-size: 1.3rem; text-wrap: balance; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.chips + .chips { margin-top: 8px; }
+.grp { font-size: .72rem; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); margin-right: 2px; }
+.chip { text-decoration: none; border: 1px solid var(--line); border-radius: 999px; padding: 6px 14px; font-weight: 500; font-size: .85rem; color: var(--fg); }
+.chip:hover { border-color: var(--muted); }
+.chip[aria-current="page"] { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 20px; display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.card h3 { margin: 0; font-family: var(--font-display); font-size: 1.1rem; }
+.abody { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; padding: 3px; gap: 2px; align-self: flex-start; }
+.seg button { border: 0; background: transparent; border-radius: 999px; padding: 5px 12px; font-size: .82rem; font-weight: 500; color: var(--muted); }
+.seg button[aria-pressed="true"] { background: var(--fg); color: var(--bg); }
+.bars { display: flex; flex-direction: column; gap: 6px; }
+.brow { display: grid; grid-template-columns: var(--lw, 34px) 1fr var(--vw, 70px); gap: 10px; align-items: center; font-variant-numeric: tabular-nums; font-size: .85rem; }
+.brow .bl { font-family: var(--font-display); font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }
+.brow .bl { min-width: 0; overflow-wrap: anywhere; }
+.bt { height: 14px; background: var(--line); border-radius: 3px; overflow: hidden; }
+.bf { height: 100%; background: var(--correct); border-radius: 3px; }
+.bv { text-align: right; color: var(--muted); }
+button.brow { background: transparent; border: 0; padding: 4px 6px; border-radius: 6px; text-align: left; width: 100%; }
+button.brow:hover { background: var(--line); }
+button.brow[aria-pressed="true"] { background: var(--line); }
+.cols2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 24px; }
+.cols2 > * { min-width: 0; }
+.sub2 { font-size: .72rem; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); margin: 0 0 10px; }
+.tscroll { overflow-x: auto; }
+table.heat { border-collapse: separate; border-spacing: 2px; width: 100%; font-variant-numeric: tabular-nums; font-size: .78rem; }
+.heat th { font-weight: 600; color: var(--muted); padding: 3px 6px; text-align: center; }
+.heat th.rl { font-family: var(--font-display); color: var(--fg); text-transform: uppercase; }
+.heat td { text-align: center; padding: 5px 4px; border-radius: 3px; background: color-mix(in srgb, var(--correct) calc(var(--i) * 80%), transparent); }
+.lgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(34px, 1fr)); gap: 5px; }
+.lbtn { height: 34px; border: 1px solid var(--line); background: transparent; border-radius: 5px; font-family: var(--font-display); font-weight: 700; text-transform: uppercase; }
+.lbtn:hover { border-color: var(--muted); }
+.lbtn[aria-pressed="true"] { background: var(--correct); border-color: var(--correct); color: #fff; }
+.tiles4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; }
+.tiles4 > div { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; }
+.tiles4 b { display: block; font-family: var(--font-display); font-size: 1.35rem; font-variant-numeric: tabular-nums; }
+.tiles4 span { font-size: .7rem; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+.words { display: flex; flex-wrap: wrap; gap: 6px; }
+.words span, .words a { font-family: var(--font-display); font-weight: 500; letter-spacing: .08em; text-transform: uppercase; font-size: .82rem; padding: 3px 8px; border: 1px solid var(--line); border-radius: 4px; }
+.app.mid { max-width: 640px; }
+#viewSolver { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
+.field { display: flex; flex-direction: column; gap: 8px; }
+.flabel { font-weight: 600; font-size: .9rem; }
+.flabel small { font-weight: 400; color: var(--muted); margin-left: 6px; font-size: .8rem; }
+.sgrid { display: grid; grid-template-columns: repeat(var(--len, 5), 1fr); gap: 6px; width: max(min(100%, calc(var(--len, 5) * 66px)), calc(var(--len, 5) * 30px)); }
+.field:has(.sgrid) { overflow-x: auto; padding-bottom: 4px; }
+.sin, .tin { min-width: 0; text-align: center; font-family: var(--font-display); font-weight: 700; text-transform: uppercase; border: 2px solid var(--line); border-radius: 4px; background: transparent; color: var(--fg); padding: 0; }
+.sin { width: 100%; aspect-ratio: 1; font-size: clamp(.8rem, calc(190px / var(--len, 5)), 1.5rem); }
+.sgrid.y .sin { aspect-ratio: auto; height: 44px; font-size: .95rem; letter-spacing: .04em; }
+.sin.has { color: #fff; border-color: transparent; background: var(--present); }
+.sin.g.has { background: var(--correct); }
+.tin { width: 100%; max-width: 330px; height: 44px; font-size: 1rem; letter-spacing: .15em; text-align: left; padding: 0 12px; }
+.sin:focus-visible, .tin:focus-visible { outline: 2px solid var(--correct); outline-offset: 1px; }
+.srow { display: flex; gap: 8px; flex-wrap: wrap; }
+.words a { color: inherit; text-decoration: none; }
+.words a:hover { border-color: var(--muted); }
+.wk { align-self: center; margin-left: 6px; font-size: .72rem; color: var(--muted); text-decoration: none; white-space: nowrap; }
+.wk:hover { color: var(--fg); text-decoration: underline; }
+.words span.best { background: var(--correct); border-color: var(--correct); color: #fff; }
+.seedbtn { background: none; border: 0; padding: 0; margin-top: 2px; color: var(--muted); font-size: .8rem; letter-spacing: .06em; text-transform: uppercase; text-align: left; text-decoration: underline dotted; text-underline-offset: 3px; }
+.seedbtn:hover { color: var(--fg); }
+.seedpanel { width: 100%; display: flex; flex-direction: column; gap: 8px; }
+.seedpanel .tin { flex: 1 1 120px; width: auto; max-width: none; text-transform: none; }
+header { flex-wrap: wrap; }
+.hbtns { flex-wrap: wrap; }
+.hbtns .pill { padding: 6px 12px; }
+:root[data-contrast="1"] { --correct: #d9631a; --present: #2f6fd0; }
+.opt { display: flex; gap: 12px; align-items: flex-start; cursor: pointer; }
+.opt input:disabled + span { opacity: .5; }
+.opt input { margin-top: 3px; width: 18px; height: 18px; flex: none; accent-color: var(--correct); }
+.opt b { display: block; font-weight: 600; font-size: .9rem; }
+.opt small { color: var(--muted); font-size: .8rem; line-height: 1.4; }
+.sel { height: 40px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--fg); padding: 0 10px; font: inherit; }
+.sel:focus-visible { outline: 2px solid var(--correct); outline-offset: 2px; }
+#viewSpell { display: flex; flex-direction: column; align-items: center; gap: 16px; min-width: 0; }
+.sphead { width: 100%; display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+.sphead h2 { margin: 0; font-family: var(--font-display); font-size: 1.3rem; }
+.spstat { color: var(--muted); font-size: .85rem; font-variant-numeric: tabular-nums; text-align: center; min-height: 1.2em; }
+#spGridWrap { width: 100%; }
+#spGrid { --cs: 26px; display: flex; flex-wrap: wrap; justify-content: center; align-items: flex-start; gap: 14px 22px; }
+.sgrp { display: flex; flex-direction: column; gap: 5px; }
+.swd { display: flex; gap: 2px; }
+.sc { width: var(--cs); height: var(--cs); border: 2px solid var(--tile-border); border-radius: 4px; background: var(--panel); display: grid; place-items: center; font-family: var(--font-display); font-weight: 700; text-transform: uppercase; font-size: calc(var(--cs) * .6); line-height: 1; }
+.sc.on { background: var(--correct); border-color: transparent; color: #fff; animation: pop .25s ease-out; }
+.sc.hint { background: var(--present); border-color: transparent; color: #fff; }
+.sc.miss { color: var(--muted); border-style: dashed; }
+#spPreview { min-height: 46px; display: flex; align-items: center; justify-content: center; font-family: var(--font-display); font-weight: 700; font-size: 1.5rem; letter-spacing: .14em; text-transform: uppercase; padding: 0 16px; border-radius: 8px; }
+#spPreview:not(:empty) { background: var(--fg); color: var(--bg); }
+#spPreview.shake { animation: shake .4s; }
+#spWheel { container-type: inline-size; --wn: 18; position: relative; width: min(100%, 290px); aspect-ratio: 1; border-radius: 50%; background: var(--panel); border: 1px solid var(--line); touch-action: none; user-select: none; -webkit-user-select: none; }
+.wl { position: absolute; width: calc(var(--wn) * 1%); aspect-ratio: 1; transform: translate(-50%, -50%); border-radius: 50%; display: grid; place-items: center; font-family: var(--font-display); font-weight: 700; font-size: calc(var(--wn) * .5cqw); text-transform: uppercase; cursor: pointer; background: var(--key); color: var(--key-fg); }
+.wl.picked { background: var(--correct); color: #fff; }
+#spLines { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+#spPoly { stroke: var(--correct); opacity: .7; }
+.spctl { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+#spBonusBox { width: 100%; }
+.cgrid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px 22px; }
+.crow { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: .85rem; }
+.stp { display: inline-flex; align-items: center; gap: 2px; }
+.stp button { width: 28px; height: 28px; border: 1px solid var(--line); border-radius: 6px; background: transparent; line-height: 1; padding: 0; }
+.stp button:hover { border-color: var(--muted); }
+.stp output { min-width: 26px; text-align: center; font-variant-numeric: tabular-nums; font-weight: 600; }
+.pill:disabled { opacity: .45; cursor: default; }
+@media (max-height: 640px) { .key { height: 44px; } main { gap: 14px; } }
+@media (prefers-reduced-motion: reduce) { .tile, .row { animation: none !important; } }
+</style>
+
+<div class="app">
+  <header>
+    <div>
+      <h1>Wordle Practice Tool</h1>
+      <button type="button" class="seedbtn" id="seedBtn" aria-expanded="false" aria-controls="seedPanel" title="Show or change the game seed">Seed</button>
+    </div>
+    <div class="hbtns" id="hbtns">
+      <button class="pill" id="btnNew" type="button">New word</button>
+      <button class="pill" id="btnStats" type="button">Stats</button>
+      <button class="pill" id="btnSet" type="button">Settings</button>
+    </div>
+  </header>
+  <nav class="tabs" aria-label="Pages"><a class="tab" href="#play" data-view="play">Play</a><a class="tab" href="#spelldle" data-view="spell">Spelldle</a><a class="tab" href="#solver" data-view="solver">Solver</a><a class="tab" href="#analytics" data-view="data">Analytics</a></nav>
+  <main id="viewPlay">
+    <div class="seedpanel" id="seedPanel" hidden>
+      <label class="flabel" for="seedIn">Game seed <small>The same seed gives the same word. Share it so others can play your game.</small></label>
+      <div class="srow"><input class="tin" id="seedIn" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="20"><button class="pill primary" id="seedGo" type="button">Play seed</button><button class="pill" id="seedCopy" type="button">Copy seed</button></div>
+    </div>
+    <div id="boardWrap"><div id="board" aria-label="Game board"></div></div>
+    <div id="kb" aria-label="Keyboard"></div>
+  </main>
+  <section id="viewSpell" hidden>
+    <div class="sphead">
+      <div>
+        <h2>Spelldle</h2>
+        <button type="button" class="seedbtn" id="spSeedBtn" title="Copy this puzzle's seed">Seed</button>
+      </div>
+      <div class="hbtns"><button class="pill" id="spNew" type="button">New puzzle</button><button class="pill" id="spSet" type="button">Settings</button></div>
+    </div>
+    <div class="spstat" id="spStat" aria-live="polite"></div>
+    <div id="spGridWrap"><div id="spGrid" aria-label="Hidden words"></div></div>
+    <div id="spPreview" aria-live="polite"></div>
+    <div id="spWheel" aria-label="Letter wheel"><svg id="spLines" viewBox="0 0 100 100" preserveAspectRatio="none"><polyline id="spPoly" points="" fill="none" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+    <div class="spctl"><button class="pill" id="spShuffle" type="button">Shuffle</button><button class="pill" id="spClear" type="button">Clear</button><button class="pill primary" id="spEnter" type="button">Enter</button><button class="pill" id="spHint" type="button">Hint</button></div>
+    <div id="spBonusBox" hidden><p class="sub2">Bonus words</p><div class="words" id="spBonus"></div></div>
+    <button type="button" class="seedbtn" id="spGiveUp">Show answers</button>
+  </section>
+  <section id="viewSolver" hidden>
+    <div class="dintro">
+      <h2>Wordle solver</h2>
+      <p class="help">Enter what your game has told you, then see every word that still fits. Green letters go in their exact spot, yellow letters go in the spot where they showed up yellow, and gray letters go in the last box. A letter that is gray and also green or yellow means the word has no extra copies of it.</p>
+    </div>
+    <div class="card">
+      <div class="field"><label class="flabel" for="sLenSel">Word length</label><select class="sel" id="sLenSel" style="max-width:220px"></select></div>
+      <div class="field"><span class="flabel">Green letters <small>right letter, right spot</small></span><div class="sgrid" id="gBox"></div></div>
+      <div class="field"><span class="flabel">Yellow letters <small>in the word, but not in that spot</small></span><div class="sgrid y" id="yBox"></div></div>
+      <div class="field"><label class="flabel" for="grayIn">Gray letters <small>not in the word</small></label><input class="tin" id="grayIn" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="e.g. qxzv"></div>
+      <div class="srow"><button class="pill primary" id="solveBtn" type="button">Find words</button><button class="pill" id="clearBtn" type="button">Clear</button></div>
+    </div>
+    <div class="card" id="solveOut"></div>
+  </section>
+  <section id="viewData" hidden>
+    <div class="dintro">
+      <h2>Word list analytics</h2>
+      <p class="help" id="dataMeta"></p>
+    </div>
+    <div class="field"><label class="flabel" for="dataLenSel">Word length</label><select class="sel" id="dataLenSel" style="max-width:220px"></select></div>
+    <div id="chips"></div>
+    <div class="card" id="dataCard"></div>
+  </section>
+</div>
+<div id="toast" role="status" aria-live="polite"></div>
+<div id="sheet" hidden></div>
+
+<script>
+const WORDS = "aahed aalii aargh abaca abaci aback abaft abaka abamp abase abash abate abaya abbas abbes abbey abbot abeam abele abets abhor abide abled abler ables abmho abode abohm aboil aboma aboon abort about above abris abuse abuts abuzz abyes abysm abyss acais acari acerb aceta ached aches achoo acids acidy acing acini ackee acmes acmic acned acnes acock acold acorn acred acres acrid acros acted actin actor acute acyls adage adapt adbot addax added adder addle adeem adept adieu adios adits adman admen admin admit admix adobe adobo adopt adore adorn adown adoze adult adunc adust adyta adzed adzes aecia aedes aegis aeons aerie afars affix afire afoot afore afoul afrit afros after again agama agape agars agate agave agaze agene agent agers agger aggie aggro aghas agile aging agios agism agist agita aglee aglet agley agloo aglow aglus agmas agone agons agony agora agree agria agros agued agues ahead ahing ahold ahull aided aider aides ailed aimed aimer aioli aired airer airns airth airts aisle aitch aiver aiyee ajies ajiva ajuga akees akela akene alack alamo aland alane alang alans alant alarm alary alate albas album alcid alder aldol alecs alefs aleph alert alfas algae algal algas algid algin algor algum alias alibi alien alifs align alike aline alist alive aliya alkie alkyd alkyl allay allee alley allod allot allow alloy allyl almah almas almeh almes almud almug aloes aloft aloha aloin alone along aloof aloud alpha altar alter altho altos alula alums alvar alway amahs amain amass amaze amber ambit amble ambos ambry ameba ameer amend amens ament amias amice amici amide amido amids amies amiga amigo amine amino amins amirs amiss amity ammos amnia amnic amnio amoks amole among amort amour amped ample amply ampul amrit amuck amuse amyls ancho ancon andro anear anele anent angas angel anger angle anglo angry angst anile anils anima anime animi anion anise ankhs ankle ankus anlas annal annas annex annoy annul anoas anode anole anomy ansae antae antas anted antes antic antis antra antre antsy anura anvil anyon aorta apace apart apeak apeek apers apery aphid aphis apian aping apish apnea apods aport appal appel apple apply apres apron apses apsis apter aptly aquae aquas araks arame arbor arced archi arcus ardeb ardor areae areal areas areca areic arena arene arepa arete argal argil argle argol argon argot argue argus arhat arias ariel arils arise arles armed armer armet armor aroid aroma arose arpen arras array arris arrow arroz arses arsis arson artal artel artsy arums arval arvos aryls asana ascon ascot ascus asdic ashed ashen ashes aside asked asker askew askoi askos aspen asper aspic aspis assai assay asses asset aster astir asura aswim asyla ataps ataxy atigi atilt atlas atman atmas atoll atoms atomy atone atony atopy atria atrip attar attic audad audio audit auger aught augur aulic aunts aunty aurae aural aurar auras aurei aures auric auris aurum autos auxin avail avant avast avens avers avert avgas avian avion aviso avoid avows await awake award aware awash awful awing awned awoke awols axels axial axile axils axing axiom axion axite axled axles axman axmen axone axons ayahs ayaya ayins azans azide azido azine azlon azoic azole azons azote azoth azuki azure baaed baals babas babel babes babka baboo babul babus bacca baccy backs bacon baddy badge badly baffs baffy bagel baggy bahts bails bairn baith baits baiza baize baked baker bakes balas balds baldy baled baler bales balks balky balls bally balms balmy balsa balti banal banco bancs banda bands bandy baned banes bangs banjo banks banns banty barbe barbs barca barde bards bared barer bares barfi barfs barge baric barks barky barms barmy barns barny baron barre barry barye basal based baser bases basic basil basin basis basks bassi basso bassy baste basts batch bated bates bathe baths batik baton batts battu batty bauds baulk bawds bawdy bawks bawls bawns bawty bayed bayer bayou bazar bazoo beach beads beady beaks beaky beals beams beamy beano beans beard bears beast beats beaus beaut beaux bebop becap becks bedad bedel bedew bedim beech beedi beefs beefy beeps beers beery beets befit befog begad began begat begem beget begin begot begum begun beige beigy being belay belch belga belie belle bells belly belon below belts bemas bemix bench bends bendy benes benne benni benny bento bents beret bergs berks berme berms berry berth beryl beses beset besom besot bests betas betel beths beton betta bevel bevor bevvy bewig bezel bezil bhaji bhang bhoot bhuts biali bialy bibbs bibes bible bicep bices biddy bided bider bides bidet bidis bield biers biffs biffy bifid biggy bight bigly bigos bigot bijou biked biker bikes bikie bilbo bilby biles bilge bilgy bilks bills billy bimah bimas bimbo binal bindi binds biner bines binge bingo binit bints biogs biome biont biota biped bipod birch birds birks birle birls biros birrs birse birth bises bisks bison bitch biter bites bitsy bitts bitty bizes blabs black blade blaff blags blahs blain blame blams bland blank blare blase blast blate blats blawn blaws blaze bleak blear bleat blebs blech bleed bleep blend blent bless blest blets blimp blimy blind bling blini blink bliny blips bliss blite blitz bloat blobs block blocs blogs bloke blond blood bloom bloop blots blown blows blowy blubs blued bluer blues bluet bluey bluff blume blunt blurb blurs blurt blush blype board boars boart boast boats bobby bobos bocce bocci bocks boded bodes boeuf boffo boffs bogan bogey boggy bogie bogle bogus bohea bohos boils boing boink boite bokeh bolar bolas bolds boles bolls bolos bolts bolus bombe bombs bonce bonds boned boner bones boney bongo bongs bonks bonne bonny bonus bonze boobs booby boody booed boogy books booms boomy boons boors boost booth boots booty booze boozy boppy boral boras borax bored borer bores boric borks borne boron borts borty bortz bosks bosky bosom boson bossy bosun botas botch botel bothy botts bough boule boult bound bourg bourn bouse bousy bouts bovid bowed bowel bower bowls bowse boxed boxer boxes boxla boyar boyla boyos bozos brace brach bract brads braes brags braid brail brain brake braky brand brank brans brant brash brass brats brava brave bravi bravo brawl brawn braws braxy brays braza braze bread break bream brede breed brees brens brent breve brews briar bribe brick bride brief brier bries brigs brill brims brine bring brink brins briny brios brisk briss brith brits britt broad broch brock broil broke brome bromo bronc brood brook broom broos brose brosy broth brown brows brugh bruin bruit brume brung brunt brush brusk brute bruts bubal bubbe bubby bubus bucko bucks buddy budge buffi buffo buffs buffy buggy bugle buhls buhrs build built bulbs bulge bulgy bulks bulky bulla bulls bully bumfs bumph bumps bumpy bunas bunch bunco bunds bundt bungs bunko bunks bunns bunny bunts bunya buoys buppy buran buras burbs burds buret burfi burgh burgs burin burka burke burks burls burly burns burnt burps burqa burro burrs burry bursa burse burst busby bused buses bushy busks busts busty butch buteo butes butle butoh butte butts butty butut butyl buxom buyer buzzy bwana bylaw byres byrls byssi bytes byway cabal cabby caber cabin cable cabob cacao cacas cache cacti caddy cades cadet cadge cadgy cadis cadre caeca cafes caffs caged cager cages cagey cahow caids cains caird cairn cajon caked cakes cakey calfs calif calix calks calla calls calms calos calve calyx camas camel cameo cames camis camos campi campo camps campy canal candy caned caner canes canid canna canny canoe canon canso canst canto cants canty caped caper capes caphs capiz capon capos capot capri caput carat carbo carbs cards cared carer cares caret carex cargo carks carle carls carns carny carob carol carom carpi carps carrs carry carse carte carts carve casas cased cases casks casky caste casts casus catch cater cates catty cauld caulk cauls cauri cause cavas caved caver caves cavie cavil cawed cease cebid cecal cecum cedar ceded ceder cedes cedis ceiba ceili ceils celeb cella celli cello cells celom celts cense cento cents centu ceorl cepes cerci cered ceres ceria ceric ceros certs cesta cesti cetes chads chafe chaff chain chair chais chalk champ chams chana chang chant chaos chape chaps chapt chard chare chark charm charr chars chart chary chase chasm chats chaws chays cheap cheat check cheek cheep cheer chefs chela chemo chems chert chess chest cheth chevy chews chewy chiao chias chica chick chico chics chide chief chiel child chile chili chill chimb chime chimp china chine ching chink chino chins chips chirk chirm chiro chirp chirr chiru chits chive chivy chock chocs choil choir choke choky choli chomp chons chook chops chord chore chose chott chows chubs chuck chufa chuff chugs chump chums chunk churl churn churr chuse chute chyle chyme cibol cider cigar ciggy cilia cimex cinch cines cinqs cions circa circs cires cirri cisco cissy cists cited citer cites civet civic civie civil civvy clach clack clade clads clags claim clamp clams clang clank clans claps clapt claro clary clash clasp class clast clave clavi claws clays clean clear cleat cleek clefs cleft clegs clepe clept clerk clews click cliff clift climb clime cline cling clink clips clipt clits cloak clock clods clogs clomb clomp clone clonk clons cloot clops close cloth clots cloud clour clout clove clown cloys cloze clubs cluck clued clues clump clung clunk cnida coach coact coady coala coals coaly coapt coast coati coats cobbs cobby cobia coble cobra cocas cocci cocks cocky cocoa cocos codas codec coded coden coder codes codex codon coeds coffs cogon cohoe cohog cohos coifs coign coils coins coirs coked cokes colas colby colds coled coles colic colin colly colog colon color colts colza comae comal comas combe combi combo combs comer comes comet comfy comic comix comma commo comms commy compo comps compt comte conch condo coned cones coney conga conge congo conic conin conks conky conns conte conto conus cooch cooed cooee cooer cooey coofs cooks cooky cools cooly coomb coons coops coopt coots copal copay coped copen coper copes copra copse copsy coqui coral corby cords cored corer cores corgi coria corks corky corms corns cornu corny corps corse cosec coses coset cosey cosie costa costs cotan coted cotes cotta couch coude cough could count coupe coups court couth coved coven cover coves covet covey covin cowed cower cowls cowry coxae coxal coxed coxes coyau coyed coyer coyly coypu cozen cozes cozey cozie craal crabs crack craft crags crake cramp crams crane crank crape craps crash crass crate crave crawl craws craze crazy creak cream credo creds creed creek creel creep creme crepe crept crepy cress crest crews cribs crick cried crier cries crime crimp cripe crisp crits croak croci crock crocs croft crone crony crook croon crops crore cross croup crowd crown crows croze cruck crude crudo cruds cruel cruet cruft crumb crump crunk cruor crura cruse crush crust crwth cryer crypt cubby cubeb cubed cuber cubes cubic cubit cuddy cuffs cuifs cuing cuish cukes culch culet culex culls cully culms culpa culti cults cumin cunit cupel cupid cuppa cuppy curbs curch curds curdy cured curer cures curet curfs curia curie curio curls curly curns currs curry curse curst curve curvy cusec cushy cusks cusps cusso cutch cuter cutes cutey cutie cutin cutis cutty cutup cuvee cuzes cyano cyans cyber cycad cycas cycle cyclo cyder cylix cymae cymar cymas cymes cymol cynic cysts cyton czars daces dacha dadas daddy dados daffs daffy dagga dahls daily dairy daisy dales dally daman damar dames damns damps dance dandy dangs danio darbs dared darer dares daric darks darns darts dashi dashy dated dater dates datos datto datum daube daubs dauby daunt dauts daven davit dawed dawen dawks dawns dawts dazed dazes deads deair deals dealt deans dears deary deash death deave debag debar debit debts debug debur debut debye decaf decal decan decay decks decor decos decoy decry dedal deeds deedy deems deeps deers deets defat defer defis defog degas degum deice deify deign deils deism deist deity deked dekes dekko delay deled deles delfs delft delis dells delly delta delts delve demes demic demit demob demoi demon demos demur denar denes denim dense dents deoxy depot depth derat deray derby derma derms derry desex deshi desis desks deter detox deuce devas devel devil devis devon dewan dewar dewax dewed dexes dexie dhaks dhals dhikr dhobi dhole dholl dhoti dhows dhuti dials diary diazo diced dicer dices dicey dicks dicky dicot dicta dicty didie didos didst diene diets diffs dight digit diked diker dikes dildo dills dilly dimer dimes dimly dinar dined diner dines dinge dingo dings dingy dinks dinky dinos dints diode diols dippy dipso diram direr dirge dirks dirls dirts dirty disci disco discs dishy disks disme ditas ditch dites ditsy ditto ditty ditzy divan divas dived diver dives divot divvy diwan dixit dizen dizzy djinn djins doats dobby dobes dobie dobla dobra dobro docks dodge dodgy dodos doers doest doeth doffs doges dogey doggo doggy dogie dogma doily doing doits dojos dolce dolci doled doles dolls dolly dolma dolor dolts domal domed domes domic donas donee donga dongs donna donne donor donsy donut doobs doody dooly dooms doomy doors doozy dopas doped doper dopes dopey dores dorks dorky dorms dormy dorps dorrs dorsa dorty dosai dosas dosed doser doses dosha dotal doted doter dotes dotty doubt douce dough doula douma doums doura douse douts doven doves dowdy dowed dowel dower dowie downs downy dowry dowse doxie doyen doyly dozed dozen dozer dozes drabs draff draft drags drail drain drake drama drams drank drape drats drave drawl drawn draws drays dread dream drear dreck dreed drees dregs dreks dress drest dribs dried drier dries drift drill drily drink drips dript drive droid droit droke droll drone drool droop drops dropt dross drouk drove drown drubs drugs druid drums drunk drupe druse dryad dryas dryer dryly duads duals ducal ducat duces duchy ducks ducky ducts duddy duded dudes duels duets duffs dufus duits duked dukes dulce dulia dulls dully dulse dumas dumbo dumbs dumka dumky dummy dumps dumpy dunam dunce dunch dunes dungs dungy dunks dunno dunts duomi duomo duped duper dupes duple dural duras dured dures durns duroc duros durra durrs durst durum dusks dusky dusts dusty dutch duvet dwale dwarf dweeb dwell dwelt dwine dyads dyers dying dyked dykes dynel dynes eager eagle eagre eared earls early earns earth eased easel easer eases easts eaten eater eaved eaves ebbed ebbet ebons ebony ebook eched eches echos eclat ecrus edema edged edger edges edict edify edile edits educe educt eejit eensy eerie egads egers egest eggar egged egger egret eider eidos eight eikon eject ejido eking ekkas elain eland elans elate elbow elder elect elegy elemi elfin elide elint elite eloin elope elude elute elven elver elves email embar embay embed ember embow emcee emeer emend emerg emery emeus emics emirs emits emmer emmet emmys emoji emote empty emyde emyds enact enate ended ender endow endue enema enemy enjoy ennui enoki enols enorm enows enrol ensky ensue enter entia entry enure envoi envoy enzym eosin epact epees ephah ephas ephod ephor epics epoch epode epoxy equal eques equid equip erase erect ergot erica ernes erode erose erred error erses eruct erugo erupt eruvs ervil escar escot eskar esker esnes essay esses ester estop etape ether ethic ethos ethyl etics etnas etude etuis etwee etyma euros evade evens event evert every evict evils evite evoke ewers exact exalt exams excel execs exert exile exine exing exist exits exome exons expat expel expos extol extra exude exult exurb eyass eyers eying eyras eyres eyrie eyrir fable faced facer faces facet facia facta facts faddy faded fader fades fadge fados faena faery faffs fagin fagot fails faint fairs fairy faith faked faker fakes fakey fakie fakir falls false famed fames fancy fanes fanga fangs fanny fanon fanos fanum faqir farad farce farci farcy fards fared farer fares farle farls farms faros farro farts fasts fatal fated fates fatly fatso fatty fatwa faugh fauld fault fauna fauns fauve favas faves favor favus fawns fawny faxed faxes fayed fazed fazes fears fease feast feats feaze fecal feces fecks fedex feebs feeds feels feeze feign feint feist felid fella fells felly felon felts felty femes femme femur fence fends fenny feods feoff feral feres feria ferly fermi ferns ferny ferry fesse festa fests fetal fetas fetch feted fetes fetid fetor fetus feuar feuds feued fever fewer feyer feyly fezes fezzy fiars fiats fiber fibre fices fiche fichu ficin ficus fidge fidos fiefs field fiend fiery fifed fifer fifes fifth fifty fight filar filch filed filer files filet filks fille fillo fills filly filmi films filmy filos filth filum final finca finch finds fined finer fines finis finks finny finos fiord fique fired firer fires firms firns firry first firth fiscs fishy fists fitch fitly fiver fives fixed fixer fixes fixit fizzy fjeld fjord flabs flack flags flail flair flake flaks flaky flame flams flamy flank flans flaps flare flash flask flats flava flaws flawy flaxy flays fleam fleas fleck fleer flees fleet flesh flews fleys flick flics flied flier flies fling flint flips flirs flirt flite flits float flock flocs floes flogs flong flood floor flops flora floss flota flour flout flown flows flubs flued flues fluff fluid fluke fluky flume flump flung flunk fluor flush flute fluty fluyt flyby flyer flyte foals foams foamy focal focus foehn fogey foggy fogie fohns foils foins foist folds foley folia folic folio folks folky folly fonds fondu fonts foods fools foots footy foram foray forbs forby force fordo fords fores forex forge forgo forks forky forme forms forte forth forts forty forum fossa fosse fouls found fount fours fovea fowls foxed foxes foyer frack frags frail frame franc frank fraps frass frats fraud frays freak freed freer frees fremd frena freon frere fresh frets friar fried frier fries frigs frill frise frisk frith frits fritt fritz frizz frock froes frogs frond frons front frore frosh frost froth frown frows froze frugs fruit frump fryer fubar fubsy fucks fucus fuddy fudge fudgy fuels fugal fuggy fugio fugle fugue fugus fujis fulls fully fumed fumer fumes fumet fundi funds fungi fungo funks funky funny furan furls furor furry furze furzy fused fusee fusel fuses fusil fussy fusty futon fuzed fuzee fuzes fuzil fuzzy fyces fykes fytte gabba gabby gable gaddi gadid gadis gaffe gaffs gaged gager gages gaily gains gaits galah galas galax galea galed gales galls gally galop gamas gamay gamba gambe gambs gamed gamer games gamey gamic gamin gamma gammy gamps gamut ganef ganev gangs ganja ganof gaols gaped gaper gapes gappy garbs garda garni garth gases gasps gassy gasts gatch gated gater gates gator gauch gauds gaudy gauge gault gaums gaunt gaurs gauss gauze gauzy gavel gavot gawks gawky gawps gawsy gayal gayer gayly gazar gazed gazer gazes gazoo geans gears gecko gecks geeks geeky geese geest gelds gelee gelid gelly gelts gemma gemmy gemot genes genet genic genie genii genip genoa genom genre genro gents genua genus geode geoid gerah germs germy gesso geste gests getas getup geums ghast ghats ghaut ghazi ghees ghost ghoul ghyll giant gibed giber gibes giddy gifts gigas gighe gigot gigue gilds gills gilly gilts gimel gimme gimps gimpy ginch ginks ginny gipon gipsy girds girls girly girns giron giros girsh girth girts gismo gists gitch gites given giver gives gizmo glace glade glads glady glair glams gland glans glare glary glass glaze glazy gleam glean gleba glebe glede gleds gleed gleek glees gleet glens gleys glial glias glide gliff glime glims glint glitz gloam gloat globe globs glogg gloms gloom gloop glops glory gloss glost glout glove glows gloze glued gluer glues gluey glugs glume glums gluon glute gluts glyph gnarl gnarr gnars gnash gnats gnawn gnaws gnome goads goals goats goaty goban gobos godet godly goers goest goeth gofer gogos going gojis golds golem golfs golly gombo gomer gonad gonch gonef goner gongs gonia gonif gonof gonzo goods goody gooey goofs goofy gooks gooky gooly goons goony goops goopy goose goosy gopik goral gored gores gorge gorms gorps gorse gorsy gotch goths gouge gourd gouts gouty gowan gowds gowks gowns goxes graal grabs grace grade grads graft grail grain grama gramp grams grana grand grans grant grape graph grapy grasp grass grate grave gravy grays graze great grebe greed greek green grees greet grego greys gride grids grief griff grift grigs grill grime grimy grind grins griot gripe grips gript gripy grist grith grits groan groat grody grogs groin groks groom grope gross grosz grots group grout grove grovy growl grown grows grrrl grubs gruel grues gruff grume grump grunt guaco guano guans guard guars guava gucks gudes guess guest guffs guide guids guild guile guilt guiro guise gulag gular gulch gules gulfs gulfy gulls gully gulps gulpy gumbo gumma gummi gummy gunge gungy gunks gunky gunny guppy gurdy gurge gurry gursh gurus gushy gussy gusto gusts gusty gutsy gutta gutty guyed guyot gwine gybed gybes gynie gynos gyoza gypos gyppo gypsy gyral gyred gyres gyron gyros gyrus gyved gyves haafs haars habit habus hacek hacks hadal haded hades hadji hadst haems haets hafiz hafts hahas haick haika haiks haiku hails haint hairs hairy hajes hajis hajji hakes hakim hakus halal haled haler hales halid hallo halls halma halms halon halos halts halva halve halwa hamal hames hammy hamza hance hands handy hangs hanks hanky hansa hanse hants hapax haply happi happy haram hards hardy hared harem hares harks harls harms harps harpy harry harsh harts hasps haste hasty hatch hated hater hates haugh haulm hauls haunt haute haven haver haves havoc hawed hawks hawse hayed hayer hayey hazan hazed hazel hazer hazes heads heady heals heaps heapy heard hears heart heath heats heave heavy hecks heder hedge hedgy heeds heels heeze hefts hefty heigh heils heirs heist helio helix hello hells helms helos helot helps helve hemal hemes hemic hemin hemps hempy hence henge henna henry hents herbs herby herds heres herls herma herms herns heron heros herry hertz hests heths heuch heugh hevea hewed hewer hexad hexed hexer hexes hexyl hicks hided hider hides highs hight hijab hijra hiked hiker hikes hilar hillo hills hilly hilts hilum hilus himbo hinds hinge hinky hinny hints hiply hippo hippy hired hiree hirer hires hissy hists hitch hived hives hoagy hoard hoars hoary hobby hobos hocks hocus hodad hoers hogan hoggs hoick hoise hoist hoked hokes hokey hokku hokum holds holed holes holey holks holla hollo holly holme holms holos holts homas homed homer homes homey homie homos honan honda honed honer hones honey hongi hongs honks honor hooch hoods hoody hooey hoofs hooka hooks hooky hooly hoops hoots hooty hopak hoped hoper hopes hoppy horah horal horas horde horks horns horny horse horst horsy hosed hosel hosen hoser hoses hosey hosta hosts hotch hotel hotly hotty hound houri hours house hovel hover howdy howes howff howfs howks howls hoyas hoyle hubby hucks huffs huffy huger huggy hulas hulks hulky hullo hulls human humic humid humor humph humps humpy humus hunch hunks hunky hunts hurds hurls hurly hurry hurst hurts husks husky hussy hutch huzza hwyls hydra hydro hyena hying hylas hymen hymns hyoid hyped hyper hypes hypha hypos hyrax hyson iambi iambs ichor icier icily icing icker icons ictic ictus ideal ideas ident idiom idiot idled idler idles idols idyll idyls igged igloo iglus ihram ikats ikons ileac ileal ileum ileus iliac iliad ilial ilium iller image imago imams imaum imbed imbue imide imido imids imine imino immix imped impel impis imply impro inane inapt inarm inbox inbye incog incur incus index indie indol indow indri indue inept inert infer infix infos infra ingle ingot inion inked inker inkle inlay inlet inned inner input inrun inset inter intis intro inure inurn invar iodic iodid iodin ionic iotas irade irate irids iring irked iroko irone irons irony isbas isled isles islet issei issue istle itchy items ither ivied ivies ivory ixias ixnay ixora ixtle izard izars jabot jacal jacks jacky jaded jades jager jaggs jaggy jagra jails jaker jakes jalap jalop jambe jambs jammy janes janny janty japan japed japer japes jarls jatos jauks jaunt jaups javas jawan jawed jazzy jeans jebel jeeps jeers jeeze jefes jehad jehus jello jells jelly jemmy jenny jerid jerks jerky jerry jesse jests jetes jeton jetty jewel jibba jibbs jibed jiber jibes jiffs jiffy jiggy jihad jills jilts jimmy jimpy jingo jinks jinni jinns jirds jisms jived jiver jives jivey jnana jocko jocks jocky joeys johns joins joint joist joked joker jokes jokey joles jolly jolts jolty jomon jones jooks joram jorum jotas jotty joual jouks joule joust jowar jowed jowls jowly joyed jubas jubes jucos judas judge judgy judos jugal jugum juice juicy jujus juked jukes jukus julep jumar jumbo jumps jumpy junco junks junky junta junto jupes jupon jural jurat jurel juror justs jutes jutty juvie kabab kabar kabob kadis kafir kagus kaiak kaifs kails kains kakas kakis kalam kales kalif kalpa kames kamik kanas kanes kanji kanzu kaons kapas kaphs kapok kapow kappa kapus kaput karat karma karns karoo karri karst karts kasha katas kauri kaury kavas kayak kayos kazoo kbars kebab kebar kebob kecks kedge keefs keeks keels keens keeps keets keeve kefir keirs kelep kelim kelly kelps kelpy kelts kemps kempt kempy kenaf kench kendo kenos kente kepis kerbs kerfs kerne kerns kerry ketas ketch ketol kevel kevil kexes keyed keyer khadi khafs khaki khans khaph khats kheda kheth khets khoum kiack kiang kibbe kibbi kibei kibes kibla kicks kicky kiddo kiddy kiefs kiers kilim kills kilns kilos kilts kilty kinas kinda kinds kines kings kinin kinks kinky kinos kiosk kippa kirks kirns kissy kists kited kiter kites kithe kiths kitty kivas kiwis klick klieg kliks klong kloof kluge klutz knack knaps knars knaur knave knawe knead kneed kneel knees knell knelt knife knish knits knobs knock knoll knops knosp knots knout known knows knurl knurr knurs koala koans kobos koels kofta kohls koine kojis kokam kokum kolas kolos kombu konks kooks kooky kopek kophs kopje koppa korai koras korat korma korun kotos kotow kraal kraft krais krait kraut krays kreep krewe krill krona krone kroon krubi kubie kudos kudus kudzu kufis kugel kukri kulak kulfi kumis kumys kurta kurus kusso kvass kvell kyack kyaks kyars kyats kylin kylix kyrie kytes kythe laari label labia labor labra laced lacer laces lacey lacks laddy laded laden lader lades ladle laevo lagan lager lahal lahar laich laics laigh laird lairs lairy laith laity laked laker lakes lakhs lalls lamas lambs lamby lamed lamer lames lamia lamps lanai lance lanch lands lanes lanky lapel lapin lapis lapse larch lards lardy laree lares large largo laris larks larky larns larnt larum larva lased laser lases lassi lasso lassy lasts latch lated laten later latex lathe lathi laths lathy latke latte lauan lauds laugh laura lavas laved laver laves lawed lawns lawny laxer laxes laxly layed layer layin layup lazar lazed lazes leach leads leady leafs leafy leaks leaky leans leant leaps leapt learn lears leary lease leash least leave leavy leben ledes ledge ledgy leech leeks leers leery leets lefts lefty legal leger leges leggy legit lehrs lehua leman lemma lemon lemur lends lenes lenis lenos lense lento leone leper lepta letch lethe letup leuds levas levee level lever levin levis lewis lexes lexis liana liane liang liard liars libel liber libra libri lichi licht licit licks lidar lidos liege liens liers lieus lieve lifer lifts ligan liger light liked liken liker likes lilac lilos lilts liman limas limba limbi limbo limbs limby limed limen limes limey limit limns limos limpa limps linac lindy lined linen liner lines liney linga lingo lings lingy linin links linky linns linny linos lints linty linum lions lipas lipid lipin lipos lippy liras lirot lisle lisps lists litai litas liter lites lithe litho litre lived liven liver lives livid livre llama llano loach loads loafs loams loamy loans loath lobar lobby lobed lobes lobos local loche lochs locie locis locks locos locum locus loden lodes lodge loess lofts lofty logan loges loggy logia logic login logoi logon logos loids loins lolls lolly loner longe longs looby looed looey loofa loofs looie looks looky looms loons loony loops loopy loose loots loped loper lopes loppy loral loran lords lores loris lorry losel loser loses lossy lotah lotas lotic lotos lotsa lotta lotte lotto lotus lough louie louis louma loupe loups lours loury louse lousy louts lovat loved lover loves lovey lowed lower lowes lowly lowse loxed loxes loyal luaus lubed lubes luces lucid lucks lucky lucre ludes ludic ludos luffa luffs luged luger luges lulls lulus lumas lumen lumps lumpy lunar lunas lunch lunes lunet lunge lungi lungs lunks lunts lupin lupus lurch lured lurer lures lurex lurid lurks lusts lusty lusus lutea luted lutes luved luvvy luxer luxes lweis lyard lyart lyase lycea lycee lycra lying lymph lynch lyres lyric lysed lyses lysin lysis lyssa lytic lytta maars mabes macaw maced macer maces mache macho machs macks macle macon macro madam madly madre mafia mafic mages magic magma magot magus mahoe mahua mahwa maids maile maill mails maims mains mairs maist maize major makar maker makes makis makos malar males malic malls malms malmy malts malty mamas mamba mambo mamee mamey mamie mamma mammy manas manat maneb maned manes manga mange mango mangy mania manic manky manly manna manor manos manse manta manus maple maqui maras march marcs mares marge maria marka marks marls marly marry marse marsh marts marvy masas maser mases mashy masks mason massa masse massy masts match mated mater mates matey maths matin matte matts matza matzo mauds mauls maund mausy mauts mauve mauzy maven mavie mavin mavis mawed maxed maxes maxim maxis mayan mayas maybe mayed mayor mayos mayst mazed mazer mazes mbira meads meals mealy means meant meany meats meaty mecca mechs medal media medic medii meeds meets meiny melds melee melic mells melon melts melty memes memos menad mends mensa mense mensh menta mento menus meous meows merch mercs mercy merde merer meres merge merit merks merle merls merry mesas meshy mesic mesne meson messy metal meted meter metes meths metis metol metre metro mewed mewls mezes mezzo miaou miaow miasm miaul micas miche micky micra micro middy midge midis midst miens miffs miffy miggs might miked mikes mikra mikva milch milds miler miles milia milks milky mille mills milos milpa milts milty mimed mimeo mimer mimes mimic minae minas mince mincy minds mined miner mines mingy minim minis minke minks minny minor mints minty minus mired mires mirex mirid mirin mirks mirky mirth mirza misdo miser mises misos missy mists misty miter mites mitis mitre mitts mixed mixer mixes mixup mizen moans moats mocha mochi mocks modal model modem modes modus mofos moggy mogul mohel mohos mohur moils moira moire moist mojos mokes molal molar molas molds moldy moles molls molly molto molts molys momes momma mommy momus monad monas monde mondo money mongo monic monie monks monos monte month monty mooch moods moody mooed mooks moola mools moons moony moors moory moose moots moped moper mopes mopey moppy morae moral moras moray morel mores morns moron morph morro morse morts mosey mosks mosso mossy moste mosts motel motes motet motey moths mothy motif motor motte motto motts mouch moues mould moult mound mount mourn mouse mousy mouth moved mover moves movie mowed mower moxas moxie mozos mucho mucid mucin mucks mucky mucor mucro mucus muddy mudra muffs mufti muggs muggy muhly mujik mulch mulct muled mules muley mulie mulla mulls mumms mummy mumps mumsy mumus munch mungo mungs munis muons mural muras mured mures murex murid murks murky murra murre murrs murry musca mused muser muses mushy music musks musky musos mussy musth musts musty mutch muted muter mutes mutha muton mutts muxed muxes muzak muzzy mylar mynah mynas myoid myoma myope myopy myrrh mysid myths mythy naans nabes nabis nabob nacho nacre nadas nadir naevi naffs nagas naggy naiad naifs nails naira nairu naive naked nakfa nalas naled named namer names nanas nanna nanny nanos napas napes nappa nappe nappy narco narcs nards nares naric naris narks narky nasal nasty natal natch nates natty naval navar navel naves navvy nawab nazis neaps nears neath neats necks neddy needs needy neems neeps negus neifs neigh neist nelly nemas nenes neons nerds nerdy nerol nerts nertz nerve nervy nests netop netts netty neuks neume neums never neves nevus newbs newel newer newie newly newsy newts nexts nexus ngwee nicad nicer niche nicks nicol nidal nided nides nidus niece nieve niffs niffy nifty nighs night nihil nikah nills nimbi niner nines ninja ninny ninon ninth nipas nippy niqab nisei nisus niter nites nitid niton nitre nitro nitty nival nixed nixes nixie nizam nobby noble nobly nocks nodal noddy nodes nodus noels noggs nohow noils noily noirs noise noisy nolos nomad nomas nomen nomes nomoi nomos nonas nonce nones nonet nonis nonyl nooks noons noose nopal noria noris norms north nosed noses nosey notal notch noted noter notes notum nouns novae novas novel noway nowts noyau nubby nubia nucha nuder nudes nudge nudie nudzh nuffs nuked nukes nulls numbs numen nummy nurds nurls nurse nutso nutsy nutty nyala nylon nymph oaked oaken oakum oared oases oasis oasts oaten oater oaths oaves obeah obeli obese obeys obias obits objet oboes obole oboli obols occur ocean ocher oches ochre ochry ocker ocrea octad octal octan octet octyl oculi odahs odder oddly odeon odeum odist odium odors odour odyle odyls offal offed offer often ofter ogams ogeed ogees ogham ogive ogled ogler ogles ogres ohias ohing ohmic oidia oiled oiler oinks okapi okays okehs okras olden older oldie oleic olein oleos oleum olios olive ollas ollie ology omasa omber ombre omega omens omers omits oncet onery onion onium onlay onset ontic oohed oomph oorie ootid oozed oozes opahs opals opens opera opine oping opium opsin opted optic orach oracy orals orang orate orbed orbit orcas orcin order ordos oread organ orgic oribi oriel orles orlon orlop ormer ornis orpin orris ortho orzos oscar osier osmic osmol ossia ostia otaku other ottar otter ottos ought ounce ouphe ouphs ourie ousel ousts outby outdo outed outer outgo outre outro outta ouzel ouzos ovals ovary ovate ovens overs overt ovine ovoid ovoli ovolo ovule owies owing owlet owned owner owsen oxbow oxers oxeye oxide oxids oxime oxims oxlip oxter oyers ozone paans pacas paced pacer paces pacey pacha packs pacts paddy padis padle padre padri paean paeon pagan paged pager pages pagod paiks pails pains paint pairs paisa paise palea paled paler pales palet palis palls pally palms palmy palpi palps palsa palsy pampa panda pandy paned panel panes panga pangs panic panne pansy panto pants panty papal papas papaw paper pappi pappy parae paras parch pardi pards pardy pared paren pareo parer pares pareu parge pargo paris parka parks parky parle parol parrs parry parse parts party parve parvo paseo pases pasha pashm paska passe pasta paste pasts pasty patch pated paten pater pates paths patin patio patly patsy patty pauas pause pavan paved paver paves pavid pavin pavis pawed pawer pawky pawls pawns paxes payed payee payer payor peace peach peage peags peaks peaky peals peans pearl pears peart pease peats peaty peavy pecan pechs pecks pecky pedal pedes pedro peeks peels peens peeps peers peery peeve peins peise pekan pekes pekin pekoe pelau peles pelfs pelon pelts penal pence pends penes pengo penis penna penne penni penny peons peony pepla pepos peppy perch percs perdu perdy perea peres peril peris perks perky perms perps perry perse pervo pervs pervy pesky pesos pesto pests pesty petal peter petit petti petto petty pewee pewit phage phase phial phish phizz phlox phone phono phons phony photo phots phpht phuts phyla phyle piani piano pians pibal pical picas picks picky picot picul piece piers pieta piety piezo piggy pigmy piing pikas piked piker pikes pikis pilaf pilar pilau pilaw pilea piled pilei piles pilis pills pilot pilus pimas pimps pinas pinch pined pines piney pingo pings pinko pinks pinky pinna pinny pinon pinot pinta pinto pints pinup pions pious pipal pipas piped piper pipes pipet pipit pique pirns pirog pisco pisos pissy piste pitas pitch piths pithy piton pitot pitta pivot pixel pixes pixie pizza place plack plage plaid plain plait plane plank plans plant plash plasm plate plats platy playa plays plaza plead pleas pleat plebe plebs plena pleon plews plica plied plier plies plink plods plonk plops plots plotz plows ploye ploys pluck plugs plumb plume plump plums plumy plunk pluot plush plyer poach poboy pocks pocky podgy podia poems poesy poets pogey pogos poilu poind point poise poked poker pokes pokey polar poled poler poles polio polis polka polls polos polyp polys pombe pomes pomos pomps ponce ponds pones pongo pongs pongy ponzu pooch poods pooed poohs pooja pooka pools poons poops poopy poori popes poppa poppy popsy porch pored pores porgy porin porks porky porno porns porny ports posed poser poses posey posit posse posts potsy potto potty pouch pouff poufs poult pound pours pouts pouty power poxed poxes poyou praam prahu prams prana prang prank praos prase prate prats praus prawn prays preed preen prees preop preps presa prese press prest prexy preys price prick pricy pride pried prier pries prigs prill prima prime primi primo primp prims prink print prion prior prise prism priss privy prize proas probe probs prods proem profs progs prole promo proms prone prong proof props prose proso pross prost prosy proud prove prowl prows proxy prude prune pruta pryer psalm pseud pshaw psoae psoai psoas psych pubes pubic pubis puces pucka pucks pudge pudgy pudic pudus puffs puffy puggy pujah pujas puked pukes pukey pukka pulao pulas puled puler pules pulik pulis pulka pulks pulls pulps pulpy pulse pumas pumps punas punch pungs punji punka punks punky punny punto punts punty pupae pupal pupas pupil puppy pupus purda puree purer purge purin puris purls purrs purse pursy purty puses pushy pussy puton putti putto putts putty pygmy pyins pylon pyoid pyran pyres pyrex pyric pyros pyxes pyxie pyxis pzazz qadis qaids qajaq qanat qapik qibla qophs quack quads quaff quags quail quais quake quaky quale qualm quant quare quark quart quash quasi quass quate quays qubit quean queen queer quell quern query quest queue queys quick quids quiet quiff quill quilt quins quint quips quipu quire quirk quirt quite quits quods quoin quoit quoll quota quote quoth qursh rabat rabbi rabic rabid raced racer races racks racon radar radii radio radix radon raffs rafts ragas raged ragee rager rages ragga raggs raggy ragis raias raids rails rains rainy raise raita rajah rajas rajes raked rakee raker rakes rakis rakus rales rally ralph ramal ramee ramen ramet ramie ramin rammy ramps ramus rance ranch rands randy ranee range rangs rangy ranid ranis ranks rants raped raper rapes raphe rapid rared rarer rares rased raser rases rasps raspy ratal ratan ratch rated ratel rater rates rathe ratio ratos ratty raved ravel raven raver raves ravey ravin rawer rawin rawly raxed raxes rayah rayas rayed rayon razed razee razer razes razor reach react readd reads ready reais realm reals reams reaps rearm rears reata reave rebar rebbe rebec rebel rebid rebop rebus rebut rebuy recap recce recit recks recon recta recti recto recur recut redan redds reddy reded redes redia redid redip redly redon redos redox redry redub redux redye reeds reedy reefs reefy reeks reeky reels reest reeve refed refel refer refit refix refly refry regal reges regie regma regna rehab rehem reifs reify reign reiki reink reins reism reist reive rejig rekey relax relay relet relic relit reman remap remet remex remit remix renal rends renew renig renin renos rente rents reoil reorg repay repeg repel repin reply repos repot repps repro reran rerig rerun resat resaw resay resee reses reset resew resid resin resit resod resow rests retag retax retch retem retia retie retro retry reuse revel revet revue rewan rewax rewed rewet rewin rewon rexes rezes rheas rheme rheum rhino rhomb rhumb rhyme rhyta rials riant riata ribby ribes riced ricer rices ricin ricks rider rides ridge ridgy riels rifer riffs rifle rifts right rigid rigor riled riles riley rille rills rimed rimer rimes rinds rindy rings rinks rinse rioja riots riped ripen riper ripes risen riser rises rishi risks risky risus rites ritzy rival rived riven river rives rivet riyal roach roads roams roans roars roast robed robes robin roble robot rocks rocky rodeo rodes roger rogue roils roily roles rolfs rolls roman romeo romps ronde rondo ronin roods roofs rooks rooky rooms roomy roose roost roots rooty roped roper ropes ropey roque rosed roses roset roshi rosin rosti rotas rotch rotes rotis rotls rotor rotos rotte rouen roues rouge rough round roups roupy rouse roust route routh routs roved roven rover roves rowan rowdy rowed rowel rowen rower rowth royal ruana rubby rubel rubes ruble rubli rubus ruche rucks rudds ruddy ruder ruers ruffe ruffs rugae rugal rugby ruing ruins rukhs ruled ruler rules rumba rumen rumly rummy rumor rumps runes rungs runic runny runts runty rupee rural ruses rushy rusks rusts rusty ruths rutin rutty ryked rykes rynds ryots sabal sabed saber sabes sabin sabir sable sabot sabra sabre sacks sacra sades sadhe sadhu sadis sadly safer safes sagas sager sages saggy sagos sagum sahib saice saids saiga sails sains saint saith sajou saker sakes sakis sakti salad salal salat salep sales salic sally salmi salol salon salpa salps salsa salts salty salut salve salvo samba sambo samek samey samfu samps sands sandy saned saner sanes sanga sangh santo sapid sapor sappy saran sards saree sarge sargo sarin saris sarks sarky sarod saros sasin sassy satay sated satem sates satin satis satyr sauce sauch saucy saugh sauls sault sauna saury saute saved saver saves savin savor savoy savvy sawed sawer saxes sayed sayer sayid sayst scabs scads scags scald scale scall scalp scaly scamp scams scans scant scape scare scarf scarp scars scart scary scats scatt scaup scaur scena scend scene scent schav schmo schul schwa scion scoff scold scone scoop scoot scopa scope scops score scorn scots scour scout scowl scows scrag scram scran scrap scree screw scrim scrip scrob scrod scrub scrum scuba scudi scudo scuds scuff sculk scull sculp scums scups scurf scuta scute scuts scuzz seals seams seamy sears seats sebum secco sects sedan seder sedge sedgy sedum seeds seedy seeks seels seely seems seeps seepy seers segni segno segos segue seifs seine seise seism seiza seize selah selfs selle sells selva semee semen semes semis sends senes sengi senna senor sensa sense sente senti sents sepal sepia sepic sepoy septa septs serac serai seral sered serer seres serfs serge serif serin serow serry serum serve servo setae setal seton setts setup seven sever sewan sewar sewed sewer sexed sexer sexes sexto sexts shack shade shads shady shaft shags shahs shake shako shaky shale shall shalt shaly shame shams shank shape shard share shark sharn sharp shaul shave shawl shawm shawn shaws shays sheaf sheal shear sheas sheds sheen sheep sheer sheet sheik shelf shell shend shent sheol sherd shero shewn shews shied shiel shier shies shift shill shily shims shine shins shiny ships shire shirk shirr shirt shist shite shits shiur shiva shive shivs shlep shlub shmoe shoal shoat shock shoed shoer shoes shogi shogs shoji shojo shone shook shool shoon shoos shoot shops shore shorl shorn short shote shots shott shout shove shown shows showy shoyu shred shrew shris shrub shrug shtik shtum shtup shuck shuln shuls shuns shunt shura shush shute shuts shwas shyer shyly sials sibbs sibyl sices sicko sicks sicky sided sides sidhe sidle siege sieur sieve sifts sighs sight sigil sigla sigma signa signs sikas siker sikes silds silex silks silky sills silly silos silts silty silva simar simas simps since sines sinew singe sings sinhs sinks sinus siped sipes sired siree siren sires sirra sirup sisal sises sissy sitar sited sites situp situs siver sixer sixes sixmo sixte sixth sixty sizar sized sizer sizes skags skald skank skate skats skean skeds skeed skeen skees skeet skegs skein skell skelm skelp skene skeps skews skids skied skier skies skiey skiff skill skimp skims skink skins skint skips skirl skirr skirt skite skits skive skoal skols skort skosh skuas skulk skull skunk skyed skyey slabs slack slags slain slake slams slang slank slant slaps slash slate slats slaty slave slaws slays sleds sleek sleep sleet slept slews slice slick slide slier slily slime slims slimy sling slink slipe slips slipt slits slobs sloes slogs sloid slojd slomo sloop slope slops slosh sloth slots slows sloyd slubs slued slues sluff slugs slump slums slung slunk slurb slurp slurs slush sluts slyer slyly slype smack small smalt smarm smart smash smaze smear smeek smell smelt smerk smews smile smirk smite smith smock smogs smoke smoky smolt smorg smote smush smuts snack snafu snags snail snake snaky snaps snare snarf snark snarl snash snath snaws sneak sneap sneck sneds sneer snell snibs snick snide sniff snipe snips snits snobs snogs snood snook snool snoop snoot snore snort snots snout snows snowy snubs snuck snuff snugs snyes soaks soaps soapy soars soave sobas sober socas soces socko socks socle sodas soddy sodic sodom sofar sofas softa softs softy soggy soils sojas sojus sokes sokol solan solar solas soldi soldo soled solei soles solid solon solos solum solus solve soman somas sonar sonde sones songs sonic sonly sonny sonsy sooey sooks sooth soots sooty sophs sophy sopor soppy soras sorbs sords sored sorel sorer sores sorgo sorns sorry sorta sorts sorus soths sotol sough souks souls sound soups soupy sours souse south sowar sowed sower soyas soyuz sozin space spacy spade spado spaed spaes spahi spail spait spake spale spall spams spang spank spans spare spark spars spasm spate spats spawn spays speak spean spear speck specs spect speed speel speer speil speir spell spelt spend spent sperm spews spica spice spicy spied spiel spier spies spiff spike spiky spile spill spilt spine spins spiny spire spirt spiry spite spits spitz spivs splat splay split spode spoil spoke spoof spook spool spoon spoor spore sport spots spout sprag sprat spray spree sprig sprit sprog sprue sprug spuds spued spues spume spumy spunk spurn spurs spurt sputa squab squad squat squeg squib squid stabs stack stade staff stage stags stagy staid staig stain stair stake stale stalk stall stamp stand stane stang stank staph stare stark stars start stash state stats stave stays stead steak steal steam steed steek steel steep steer stein stela stele stems steno stent steps stere stern stets stews stewy stich stick stied sties stiff stile still stilt stime stimy sting stink stint stipe stirk stirp stirs stoae stoai stoas stoat stobs stock stogy stoic stoke stole stoma stomp stone stonk stony stood stook stool stoop stope stops stopt store stork storm story stoss stots stott stoup stour stout stove stowp stows strap straw stray strep strew stria strip strop strow stroy strum strut stubs stuck studs study stuff stull stump stums stung stunk stuns stunt stupa stupe sturt styed styes style styli stymy suave subah subas suber sucks sucky sucre sudds sudor sudsy suede suers suete suets suety sugar sughs suing suint suite suits sukhs sulci sulfa sulfo sulks sulky sully sulus sumac sumis summa sumos sumps sunna sunns sunny sunup super supes supra surah sural suras surds surer surfs surfy surge surgy surly surra sused suses sushi sutra sutta swabs swage swags swail swain swale swami swamp swamy swang swank swans swaps sward sware swarf swarm swart swash swath swats sways swear sweat swede sweep sweer sweet swell swept swift swigs swile swill swims swine swing swink swipe swirl swish swiss swith swive swobs swoon swoop swops sword swore sworn swots swoun swung sycee syces sycon sykes sylis sylph sylva synch syncs synod synth syphs syren syrup sysop tabby taber tabes tabid tabla table taboo tabor tabun tabus tacan taces tacet tache tachs tacit tacks tacky tacos tacts taels taffy tafia tahrs taiga taiko tails tains taint tajes takas taken taker takes takin talar talas talcs talcy taler tales talks talky talls tally talon taluk talus tamal tamed tamer tames tamis tammy tamps tanga tango tangs tangy tanka tanks tansy tanto tapas taped taper tapes tapir tapis tardo tardy tared tares targa targe tarns taroc tarok taros tarot tarps tarre tarry tarsi tarts tarty tased taser tases tasks tasse tasso taste tasty tatar tater tates tatty taunt tauon taupe tauts tawed tawer tawie tawny tawse taxed taxer taxes taxis taxol taxon taxus tayra tazza tazze teach teaks teals teams tears teary tease teats techs techy tecta teddy teels teems teens teeny teeth teffs teggs tegua tegus teiid teind teins telae telco teles telex telia telic tells telly teloi telos tempi tempo temps tempt tench tends tendu tenet tenge tenia tenne tenno tenny tenon tenor tense tenth tents tenty tepal tepas tepee tepid tepoy terai terce teres terga terms terne terns terra terry terse tesla testa tests testy teths tetra tetri teuch teugh tewed texas texts thack thali thane thang thank tharm thaws thebe theca theft thegn thein their theme thens there therm these thesp theta thews thewy thick thief thigh thill thine thing think thins thiol third thirl thole thong thorn thoro thorp those thous thraw three threw thrip throb throe throw thrum thuds thugs thuja thumb thump thunk thurl thuya thyme thymi thymy tians tiara tibia tical ticks tidal tided tides tiers tiffs tiger tight tigon tikes tikis tikka tilak tilde tiled tiler tiles tills tilth tilts timed timer times timid tinct tinea tined tines tinge tings tinny tints tipis tippy tipsy tired tires tirls tiros titan titch titer tithe titis title titre titty tiyin tiyns tizes tizzy toads toady toast tocks tocos today toddy toeas toffs toffy tofts tofus togae togas togue toile toils toits tokay toked token toker tokes tolan tolar tolas toled toles tolls tolts tolus tolyl toman tombs tomes tommy tonal tondi tondo toned toner tones toney tonga tongs tonic tonne tonus tools toons tooth toots topaz toped topee toper topes tophe tophi tophs topic topis topoi topos toque torah toras torch torcs tores toric torii toros torot torrs torse torsi torsk torso torta torte torts torus tosas total toted totem toter totes totty touch tough tours touse touts towed towel tower towie towns towny toxic toxin toyed toyer toyon toyos trace track tract trade trads tragi traik trail train trait tramp trams trank tranq trans traps trapt trash trass trave trawl trayf trays tread treat treed treen trees trefa treks trems trend tress trets trews treyf treys triac triad trial tribe trice trick tried trier tries trigo trigs trike trill trims trine triol trios tripe trips trite troak trock trode trogs trois troke troll tromp trona trone troop trooz trope troth trots trout trove trows troys truce truck trued truer trues trugs trull truly trump trunk truss trust truth tryma tryst tsade tsadi tsars tsked tsuba tsubo tubae tubal tubas tubby tubed tuber tubes tucks tufas tuffs tufts tufty tuile tules tulip tulle tulsi tumid tummy tumor tumps tunas tuned tuner tunes tungs tunic tunny tupik tuque turbo turds turfs turfy turks turns turps turrs tushy tusks tusky tutee tutor tutti tutty tutus tuxes tuyer twaes twain twang tweak tweed tween tweep tweer tweet twerk twerp twice twier twigs twill twine twink twins twiny twirl twirp twist twits twixt twyer tyees tyers tying tyiyn tykes tyned tynes typal typed types typey typic typos typps tyred tyres tyros tythe tzars udder udons uhlan ukase ulama ulans ulcer ulema ulnad ulnae ulnar ulnas ulpan ultra ulvas umami umbel umber umbos umbra umiac umiak umiaq ummah ummas ummed umped umphs umpty unais unapt unarm unary unaus unban unbar unbid unbox uncap uncia uncle uncos uncoy uncus uncut undee under undid undos undue unfed unfit unfix ungot unhat unhip unica unify union unite units unity unjam unlay unled unlet unlit unman unmet unmew unmix unpeg unpen unpin unrig unrip unsaw unsay unsee unset unsew unsex untie until unwed unwet unwit unwon unzip upbow upbye updos updry upend uplit upped upper upset uraei urare urari urase urate urban urbia ureal ureas uredo ureic urged urger urges urial urine urped ursae ursid usage users usher using usnea usque usual usurp usury uteri utile utter uveal uveas uvula vacua vagal vague vagus vails vairs vakil vales valet valid valor valse value valve vamps vampy vanda vaned vanes vangs vaped vaper vapes vapid vapor varas varec varia varix varna varus varve vasal vases vasts vasty vatic vatus vault vaunt veals vealy veena veeps veers veery vegan vegas veges vegie veils veins veiny velar velds veldt velum venae venal vends venge venin venom vents venue venus verbs verge verse verso verst verts vertu verve vesta vests vetch vexed vexer vexes vexil vials viand vibes vicar viced vices vichy video viers views viewy viffs vigas vigia vigil vigor viler villa villi vills vimen vinal vinas vinca vined vines vinic vinos vinyl viola viols viper viral vireo vires virga virid virls virtu virus visas vised vises visit visor vista vitae vital vitta vivas vivat vivid vixen vizir vizor vleis vlogs vocab vocal voces vodka vodou vodun vogie vogue voice voids voila voile volar voled voles volks volta volte volti volts volva vomer vomit voted voter votes vouch vowed vowel vower voxel vroom vrouw vrows vuggs vuggy vughs vulgo vulns vulva vying wacke wacko wacks wacky waddy waded wader wades wadis wafer waffs wafts waged wager wages wagon wahoo waifs wails wains wairs waist waits waive waked waken waker wakes waled waler wales walie walis walks walla walls wally waltz wames wamus wands waned wanes waney wanks wanly wants wards wared wares warez warks warms warns warps warts warty washy wasps waspy waste wasts watap watch water watts waugh wauks wauls waved waver waves wavey wawls waxed waxen waxer waxes wazoo weald weals weans wears weary weave webby weber wecht wedel wedge wedgy weeds weedy weeks weens weeny weeps weepy weest weets wefts weigh weird weirs wekas welch welds wells welly welsh welts wench wends wenny wests wetas wetly whack whale whamo whams whang whaps wharf whats whaup wheal wheat wheel wheen wheep whelk whelm whelp whens where whets whews wheys which whids whiff whigs while whims whine whins whiny whips whipt whirl whirr whirs whish whisk whist white whits whity whizz whole whomp whoof whoop whops whore whorl whort whose whoso whump whups whyda wicca wicks widdy widen wider wides widow width wield wifed wifes wifey wifty wigan wiggy wight wikis wilco wilds wiled wiles wills willy wilts wimps wimpy wince winch winds windy wined wines winey wings wingy winks winos winze wiped wiper wipes wired wirer wires wirra wised wiser wises wisha wisps wispy wists witan witch wited wites withe withy witty wived wiver wives wizen wizes woads woald wodge woful woken woker wolds wolfs woman wombs womby women womyn wonks wonky wonts woods woody wooed wooer woofs wools wooly woops woopy woosh woozy words wordy works world worms wormy worry worse worst worth worts would wound woven wowed wowee wrack wrang wraps wrapt wrath wreak wreck wrens wrest wrick wried wrier wries wring wrist write writs wrong wrote wroth wrung wryer wryly wuddy wurst wushu wussy wyled wyles wynds wynns wyted wytes xebec xenia xenic xenon xeric xerox xerus xylan xylem xylol xylyl xysti xysts yabby yacht yacks yaffs yager yages yagis yahoo yaird yamen yamun yangs yanks yapok yapon yappy yarak yards yarer yarns yauds yauld yaups yawed yawey yawls yawns yawps yclad yeahs yeans yearn years yeast yecch yechs yechy yeesh yeggs yelks yells yelps yenta yente yerba yerks yeses yetis yetts yeuks yeuky yield yikes yills yince yipes yirds yirrs yirth ylems yobbo yobby yocks yodel yodhs yodle yogas yogee yoghs yogic yogin yogis yoked yokel yokes yolks yolky yomim yomps yonic yonis yonks yoofs yores young yourn yours youse youth yowed yowes yowie yowls yowza yuans yucas yucca yucch yucks yucky yugas yuked yukes yukky yulan yules yummy yupon yuppy yurta yurts yuzus zaida zaidy zaire zakat zamia zanza zappy zarfs zaxes zayin zazen zeals zebec zebra zebus zedas zeins zendo zerks zeros zests zesty zetas zibet zilch zills zinco zincs zincy zineb zines zings zingy zinky zippo zippy ziram zitis zizit zlote zloty zoeae zoeal zoeas zombi zonae zonal zoned zoner zones zonks zooey zooid zooks zooms zoons zooty zoril zoris zouks zowee zowie zuppa zuzim zymes".split(" ");
+const VALID = new Set(WORDS);
+// Every word in the list can be an answer.
+const ANSWERS = WORDS;
+// Word data. Length 5 starts from the inline list above. The larger 5-letter list and every other length load from words-N.js beside the page.
+// They are plain script files rather than fetched JSON, so the page also works when opened straight from disk (file://) with no server.
+const AVAILABLE_LENS = [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 27, 28, 29, 30, 31];
+const LISTS = { 5: { answers: WORDS, all: WORDS, valid: VALID } };
+const LIST_PROMISES = {};
+const WD = (window.__WD = window.__WD || {});
+function loadData(file, key) {
+  return new Promise((res, rej) => {
+    if (WD[key]) return res(WD[key]);
+    const s = document.createElement("script");
+    s.src = file;
+    s.onload = () => (WD[key] ? res(WD[key]) : rej(new Error("empty " + file)));
+    s.onerror = () => { s.remove(); rej(new Error("could not load " + file)); };
+    document.head.appendChild(s);
+  });
+}
+function fetchList(len) { return loadData("words-" + len + ".js", "w" + len); }
+function loadLen(len) {
+  if (LISTS[len]) return Promise.resolve(LISTS[len]);
+  if (!LIST_PROMISES[len]) {
+    LIST_PROMISES[len] = fetchList(len).then(arr => { LISTS[len] = { answers: arr, all: arr, valid: new Set(arr) }; return LISTS[len]; })
+      .catch(e => { delete LIST_PROMISES[len]; throw e; });
+  }
+  return LIST_PROMISES[len];
+}
+// For length 5, answers stay on the inline list; the bigger list only adds more accepted guesses.
+fetchList(5).then(arr => {
+  const v = LISTS[5].valid; arr.forEach(w => v.add(w));
+  LISTS[5].all = [...v].sort();
+  Object.keys(_memo).forEach(k => { if (k.startsWith("5:")) delete _memo[k]; });
+}).catch(() => {});
+function ordinal(i) { return ["1st", "2nd", "3rd"][i] || (i + 1) + "th"; }
+let MAX = 6, LEN = 5;
+const LOAD_HAS_SEED = /^play-[a-z0-9-]+$/.test(location.hash.slice(1));
+const LOAD_SPELL = /^spelldle-/.test(location.hash.slice(1));
+const $ = s => document.querySelector(s);
+
+const store = {
+  get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+};
+
+let answer = "", seed = "", guesses = [], cur = "", over = false, busy = false;
+
+/* ---- settings ---- */
+const DEFAULTS = { max: 6, len: 5, greens: false, yellows: false, anyWord: false, contrast: false, hurdle: false, spellCounts: { 3: 4, 4: 4, 5: 3, 6: 1 }, spellCommon: true };
+let settings = (() => {
+  const s = Object.assign({}, DEFAULTS, store.get("wc-settings", {}));
+  s.max = Math.min(10, Math.max(3, +s.max || 6));
+  s.len = +s.len; if (!AVAILABLE_LENS.includes(s.len)) s.len = 5;
+  const sc = {}; let anyC = false;
+  for (let n = 3; n <= 18; n++) { const v = +(s.spellCounts && s.spellCounts[n]); if (Number.isInteger(v) && v > 0) { sc[n] = Math.min(20, v); anyC = true; } }
+  s.spellCounts = anyC ? sc : Object.assign({}, DEFAULTS.spellCounts);
+  s.spellCommon = s.spellCommon !== false;
+  return s;
+})();
+
+/* Seeds: the same seed always picks the same word, so players can share a game by sharing the seed. */
+function hashSeed(s) { let h = 2166136261 >>> 0; for (const c of s) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619) >>> 0; } return h; }
+function mulberry32(a) {
+  return function () {
+    a |= 0; a = a + 0x6D2B79F5 | 0;
+    let t = Math.imul(a ^ a >>> 15, 1 | a);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+function wordForSeed(s) { const L = (LISTS[LEN] || LISTS[5]).answers; const r = mulberry32(hashSeed(s)); r(); return L[Math.floor(r() * L.length)]; }
+function newSeed() {
+  const a = "abcdefghjkmnpqrstuvwxyz23456789"; let s = "";
+  for (let i = 0; i < 6; i++) s += a[Math.floor(Math.random() * a.length)];
+  return s;
+}
+function cleanSeed(raw) { return (raw || "").toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 16); }
+
+/* ---- build UI ---- */
+const board = $("#board");
+const rows = [];
+function buildBoard() {
+  board.innerHTML = ""; rows.length = 0;
+  board.style.setProperty("--len", LEN);
+  board.style.setProperty("--cols", LEN + (settings.hurdle ? 2 : 0));
+  for (let r = 0; r < MAX; r++) {
+    const row = document.createElement("div"); row.className = "row" + (settings.hurdle ? " hurdle" : "");
+    const tiles = [], counts = [];
+    for (let c = 0; c < LEN; c++) { const t = document.createElement("div"); t.className = "tile"; row.appendChild(t); tiles.push(t); }
+    if (settings.hurdle) {
+      const sp = document.createElement("div"); row.appendChild(sp);
+      ["correct", "present"].forEach(kind => {
+        const t = document.createElement("div"); t.className = "tile cnt"; t.dataset.kind = kind;
+        t.setAttribute("aria-label", kind === "correct" ? "Letters in the right spot" : "Letters in the word, wrong spot");
+        row.appendChild(t); counts.push(t);
+      });
+    }
+    board.appendChild(row); rows.push({ row, tiles, counts });
+  }
+}
+function applySettings() {
+  LEN = settings.len; MAX = settings.max;
+  if (settings.contrast) document.documentElement.setAttribute("data-contrast", "1"); else document.documentElement.removeAttribute("data-contrast");
+  buildBoard();
+}
+applySettings();
+const keyEls = {};
+const layout = ["qwertyuiop", "asdfghjkl", "+zxcvbnm-"];
+layout.forEach(str => {
+  const kr = document.createElement("div"); kr.className = "krow";
+  if (str.length === 9 && str[0] === "a") { const s = document.createElement("div"); s.className = "key spacer"; kr.appendChild(s); }
+  [...str].forEach(ch => {
+    const b = document.createElement("button"); b.type = "button"; b.className = "key";
+    if (ch === "+") { b.textContent = "Enter"; b.classList.add("wide"); b.dataset.k = "enter"; }
+    else if (ch === "-") { b.textContent = "⌫"; b.classList.add("wide"); b.dataset.k = "back"; b.setAttribute("aria-label", "Backspace"); }
+    else { b.textContent = ch; b.dataset.k = ch; keyEls[ch] = b; }
+    kr.appendChild(b);
+  });
+  if (str.length === 9 && str[0] === "a") { const s = document.createElement("div"); s.className = "key spacer"; kr.appendChild(s); }
+  $("#kb").appendChild(kr);
+});
+
+/* ---- game logic ---- */
+const flipStep = () => Math.min(300, Math.floor(1800 / LEN));
+function evaluate(guess, ans) {
+  const res = Array(LEN).fill("absent"), left = {};
+  for (let i = 0; i < LEN; i++) {
+    if (guess[i] === ans[i]) res[i] = "correct"; else left[ans[i]] = (left[ans[i]] || 0) + 1;
+  }
+  for (let i = 0; i < LEN; i++) {
+    if (res[i] === "correct") continue;
+    if (left[guess[i]] > 0) { res[i] = "present"; left[guess[i]]--; }
+  }
+  return res;
+}
+
+function paintRow(r, word, animate) {
+  const res = evaluate(word, answer), { tiles, counts } = rows[r];
+  if (settings.hurdle) {
+    const n = [res.filter(s => s === "correct").length, res.filter(s => s === "present").length];
+    const d = LEN * flipStep();
+    counts.forEach((c, k) => {
+      const show = () => { c.textContent = n[k]; c.dataset.state = k === 0 ? "correct" : "present"; };
+      if (animate) { c.style.setProperty("--d", d + "ms"); c.classList.add("reveal"); setTimeout(show, d + 250); } else show();
+    });
+  }
+  tiles.forEach((t, i) => {
+    t.textContent = word[i]; t.dataset.filled = "1";
+    const apply = () => { if (!settings.hurdle) t.dataset.state = res[i]; };
+    if (animate) {
+      t.style.setProperty("--d", i * flipStep() + "ms"); t.classList.add("reveal");
+      setTimeout(apply, i * flipStep() + 250);
+    } else apply();
+  });
+  return res;
+}
+
+function updateKeys() {
+  if (settings.hurdle) { Object.keys(keyEls).forEach(k => delete keyEls[k].dataset.state); return; }
+  const rank = { absent: 1, present: 2, correct: 3 }, best = {};
+  guesses.forEach(g => evaluate(g, answer).forEach((s, i) => {
+    if (!best[g[i]] || rank[s] > rank[best[g[i]]]) best[g[i]] = s;
+  }));
+  Object.keys(keyEls).forEach(k => { if (best[k]) keyEls[k].dataset.state = best[k]; else delete keyEls[k].dataset.state; });
+}
+
+function showRow() {
+  const { tiles } = rows[guesses.length] || { tiles: [] };
+  tiles.forEach((t, i) => {
+    t.textContent = cur[i] || "";
+    if (cur[i]) t.dataset.filled = "1"; else delete t.dataset.filled;
+  });
+}
+
+let toastTimer;
+function toast(msg, sticky) {
+  const el = $("#toast"); el.textContent = msg; el.classList.add("show");
+  clearTimeout(toastTimer);
+  if (!sticky) toastTimer = setTimeout(() => el.classList.remove("show"), 1600);
+}
+
+function typeLetter(ch) {
+  if (over || busy || cur.length >= LEN) return;
+  cur += ch; showRow();
+  const t = rows[guesses.length].tiles[cur.length - 1]; t.classList.remove("pop"); void t.offsetWidth; t.classList.add("pop");
+}
+function backspace() { if (over || busy) return; cur = cur.slice(0, -1); showRow(); }
+
+function reject(msg) {
+  toast(msg);
+  const row = rows[guesses.length].row; row.classList.remove("shake"); void row.offsetWidth; row.classList.add("shake");
+}
+
+function hardCheck() {
+  if (settings.hurdle || (!settings.greens && !settings.yellows)) return "";
+  const green = {}, need = {};
+  guesses.forEach(g => {
+    const ev = evaluate(g, answer), cnt = {};
+    ev.forEach((s, i) => { if (s === "correct") green[i] = g[i]; if (s !== "absent") cnt[g[i]] = (cnt[g[i]] || 0) + 1; });
+    for (const l in cnt) need[l] = Math.max(need[l] || 0, cnt[l]);
+  });
+  if (settings.greens) for (const i in green) if (cur[i] !== green[i]) return `${ordinal(i)} letter must be ${green[i].toUpperCase()}`;
+  if (settings.yellows) for (const l in need) {
+    let c = 0; for (const ch of cur) if (ch === l) c++;
+    if (c < need[l]) return need[l] > 1 ? `Guess needs ${need[l]} × ${l.toUpperCase()}` : `Guess must contain ${l.toUpperCase()}`;
+  }
+  return "";
+}
+function submit() {
+  if (over || busy) return;
+  if (cur.length < LEN) return reject("Not enough letters");
+  const hard = hardCheck();
+  if (hard) return reject(hard);
+  if (!settings.anyWord && !LISTS[LEN].valid.has(cur)) return reject("Not in word list");
+  const r = guesses.length, word = cur;
+  guesses.push(word); cur = ""; busy = true;
+  paintRow(r, word, true);
+  saveGame();
+  setTimeout(() => {
+    updateKeys(); busy = false;
+    if (word === answer) finish(true, r);
+    else if (guesses.length === MAX) finish(false, r);
+  }, LEN * flipStep() + 300);
+}
+
+function finish(won, r) {
+  over = true;
+  if (won) {
+    const msgs = ["Genius", "Magnificent", "Impressive", "Splendid", "Great", "Phew"];
+    toast(msgs[r]);
+    rows[r].tiles.forEach((t, i) => t.style.setProperty("--d", i * 90 + "ms"));
+    rows[r].row.classList.add("win");
+  } else toast(answer.toUpperCase(), true);
+  recordStats(won, r);
+  setTimeout(openSheet, won ? 1400 : 1200);
+}
+
+/* ---- persistence ---- */
+function saveGame() { store.set("wc-game", { seed, guesses, over, max: MAX, len: LEN, hurdle: !!settings.hurdle }); }
+function stats() { return store.get("wc-stats", { played: 0, wins: 0, streak: 0, max: 0, dist: [0, 0, 0, 0, 0, 0] }); }
+function recordStats(won, r) {
+  const s = stats(); s.played++;
+  while (s.dist.length < MAX) s.dist.push(0);
+  if (won) { s.wins++; s.streak++; s.max = Math.max(s.max, s.streak); s.dist[r]++; } else s.streak = 0;
+  store.set("wc-stats", s);
+  saveGame();
+}
+
+/* ---- sheet ---- */
+function openSheet() {
+  const s = stats(), won = over && guesses[guesses.length - 1] === answer, peak = Math.max(1, ...s.dist);
+  const sh = $("#sheet");
+  let html = '<div class="panel" role="dialog" aria-modal="true" aria-label="Statistics">';
+  if (over) {
+    html += `<h2>${won ? "You got it in " + guesses.length + "/" + MAX : "Out of guesses"}</h2>`;
+    html += `<div class="reveal-word">The word was <b>${answer}</b></div>`;
+  } else html += "<h2>Statistics</h2>";
+  html += `<div class="nums"><div><b>${s.played}</b><span>Played</span></div><div><b>${s.played ? Math.round(100 * s.wins / s.played) : 0}</b><span>Win %</span></div><div><b>${s.streak}</b><span>Streak</span></div><div><b>${s.max}</b><span>Best</span></div></div>`;
+  html += '<div class="dist">';
+  s.dist.forEach((n, i) => {
+    const hl = over && won && i === guesses.length - 1;
+    html += `<span>${i + 1}</span><div><div class="bar${hl ? " hl" : ""}" style="width:${Math.max(8, 100 * n / peak)}%">${n}</div></div>`;
+  });
+  html += "</div>";
+  if (!over) html += '<p class="help">Guess the five-letter word in six tries. Green is the right spot, gold is in the word but elsewhere, grey is not in the word.</p>';
+  html += '<div class="actions">';
+  if (over) html += '<button class="pill primary" id="shareBtn" type="button">Share</button>';
+  html += '<button class="pill" id="againBtn" type="button">Play a random word</button>';
+  html += '<button class="pill" id="closeBtn" type="button">Close</button></div></div>';
+  sh.innerHTML = html; sh.hidden = false;
+  $("#closeBtn").onclick = closeSheet;
+  $("#againBtn").onclick = () => { closeSheet(); newGame(); };
+  if ($("#shareBtn")) $("#shareBtn").onclick = share;
+  (over ? $("#shareBtn") : $("#closeBtn")).focus();
+}
+function closeSheet() { $("#sheet").hidden = true; }
+$("#sheet").addEventListener("click", e => { if (e.target.id === "sheet") closeSheet(); });
+
+function share() {
+  const won = guesses[guesses.length - 1] === answer;
+  const sq = { correct: "🟩", present: "🟨", absent: "⬛" };
+  const label = (settings.hurdle ? "Hurdle " : "") + "seed " + code();
+  const txt = `Wordle Practice Tool ${label} ${won ? guesses.length : "X"}/${MAX}\n\n` +
+    guesses.map(g => { const ev = evaluate(g, answer); return settings.hurdle ? `🟩${ev.filter(s => s === "correct").length} 🟨${ev.filter(s => s === "present").length}` : ev.map(s => sq[s]).join(""); }).join("\n");
+  const fallback = () => {
+    const ta = document.createElement("textarea"); ta.value = txt; ta.style.cssText = "width:100%;height:120px";
+    $(".panel").appendChild(ta); ta.select(); toast("Select and copy the result");
+  };
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt).then(() => toast("Copied to clipboard"), fallback);
+  else fallback();
+}
+
+/* ---- start / reset ---- */
+function start(s) {
+  seed = s; cur = ""; guesses = []; over = false; busy = false;
+  answer = wordForSeed(seed);
+  $("#toast").classList.remove("show");
+  buildBoard();
+  const saved = store.get("wc-game", null);
+  if (saved && saved.seed === seed && (saved.max || 6) === MAX && (saved.len || 5) === LEN && !!saved.hurdle === !!settings.hurdle && Array.isArray(saved.guesses)) guesses = saved.guesses.filter(g => g.length === LEN).slice(0, MAX);
+  guesses.forEach((g, i) => paintRow(i, g, false));
+  if (guesses.length && (guesses[guesses.length - 1] === answer || guesses.length === MAX)) {
+    over = true;
+    if (guesses[guesses.length - 1] !== answer) toast(answer.toUpperCase(), true);
+  }
+  updateKeys();
+  $("#seedBtn").textContent = "Seed · " + code();
+  if (location.hash.slice(1) !== "play-" + code()) location.hash = "play-" + code();
+}
+/* A game code is the seed, plus "-N" when the word length is not 5. The same code gives the same word. */
+function code() { return seed + (LEN !== 5 ? "-" + LEN : ""); }
+function parseCode(raw) {
+  const s = (raw || "").toLowerCase().replace(/[^a-z0-9-]/g, "");
+  const m = /^([a-z0-9]*)(?:-(\d{1,2}))?$/.exec(s);
+  if (!m) return { seed: cleanSeed(raw), len: null };
+  const len = m[2] ? +m[2] : null;
+  return { seed: m[1].slice(0, 16), len: len && AVAILABLE_LENS.includes(len) ? len : null };
+}
+async function startCode(raw) {
+  const p = parseCode(raw), len = p.len || LEN;
+  try { await loadLen(len); } catch (e) { toast("Couldn't load the " + len + "-letter word list"); return; }
+  if (len !== LEN) { settings = Object.assign({}, settings, { len }); applySettings(); }
+  start(p.seed || newSeed());
+}
+function newGame() { return startCode(newSeed()); }
+function goSeed(raw) { return startCode(raw); }
+
+/* ---- setup screen ---- */
+function gameSeg(g) {
+  return `<div class="field"><span class="flabel">Game</span><div class="seg" role="group" aria-label="Game">${[["wordle", "Wordle"], ["spell", "Spelldle"]].map(([v, l]) => `<button type="button" data-game="${v}" aria-pressed="${v === g}">${l}</button>`).join("")}</div></div>`;
+}
+function openSetup(initial, game) {
+  game = game || (view === "spell" ? "spell" : "wordle");
+  if (game === "spell") return openSpellSetup(initial);
+  const f = { max: settings.max };
+  const saved = store.get("wc-game", null);
+  const canResume = initial && saved && Array.isArray(saved.guesses) && saved.guesses.length > 0 && !saved.over;
+  const segHtml = (act, cur, vals) => `<div class="seg" role="group">${vals.map(v => `<button type="button" data-act="${act}" data-val="${v}" aria-pressed="${v === cur}">${v}</button>`).join("")}</div>`;
+  const opt = (id, on, title, desc) => `<label class="opt"><input type="checkbox" id="${id}"${on ? " checked" : ""}><span><b>${title}</b><small>${desc}</small></span></label>`;
+  const sh = $("#sheet");
+  sh.innerHTML = `<div class="panel" role="dialog" aria-modal="true" aria-label="Game setup"><h2>${initial ? "Game setup" : "Settings"}</h2>` +
+    `<p class="help" style="text-align:center">Your choices are saved for next time.</p>` + gameSeg("wordle") +
+    `<div class="field"><label class="flabel" for="setupLen">Word length</label><select class="sel" id="setupLen">${AVAILABLE_LENS.map(n => `<option value="${n}"${n === settings.len ? " selected" : ""}>${n} letters</option>`).join("")}</select>` +
+    `<p class="help" style="margin:0">Lists other than 5 letters hold nearly every English word, so answers can be very obscure.</p></div>` +
+    `<div class="field"><span class="flabel">Guesses allowed</span>${segHtml("max", f.max, [4, 5, 6, 7, 8, 10])}</div>` +
+    `<div class="field"><span class="flabel">Mode</span>` +
+    opt("optHurdle", settings.hurdle, "Hurdle", "Tiles stay unmarked. Two numbered tiles beside each guess show how many letters were green and how many were yellow.") + `</div>` +
+    `<div class="field"><span class="flabel">Rules</span>` +
+    opt("optGreen", settings.greens, "Keep green letters", "A letter found in the right spot has to stay there.") +
+    opt("optYellow", settings.yellows, "Use found letters", "Every yellow or green letter has to appear in your next guess.") +
+    opt("optAny", settings.anyWord, "Accept any letters", "Skip the word list check, so any letter combination counts as a guess.") + `</div>` +
+    `<div class="field"><span class="flabel">Display</span>` +
+    opt("optContrast", settings.contrast, "High contrast colors", "Orange and blue instead of green and gold.") + `</div>` +
+    `<div class="field"><label class="flabel" for="setupSeed">Seed <small>Leave blank for a random word.</small></label><input class="tin" id="setupSeed" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="20" style="max-width:none"></div>` +
+    `<div class="actions"><button class="pill primary" id="setupStart" type="button">${initial ? "Start game" : "Start new game"}</button>` +
+    (canResume ? `<button class="pill" id="setupResume" type="button">Resume game</button>` : "") +
+    (!initial ? `<button class="pill" id="setupCancel" type="button">Cancel</button>` : "") + `</div></div>`;
+  sh.hidden = false;
+  const panel = sh.querySelector(".panel");
+  panel.querySelectorAll("[data-game]").forEach(b => b.onclick = () => openSetup(initial, b.dataset.game));
+  if (initial && LOAD_HAS_SEED) $("#setupSeed").value = code();
+  panel.addEventListener("click", e => {
+    const b = e.target.closest("[data-act]"); if (!b) return;
+    f[b.dataset.act] = +b.dataset.val;
+    b.parentElement.querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", String(x === b)));
+  });
+  const syncHurdle = () => {
+    const h = $("#optHurdle").checked;
+    ["optGreen", "optYellow"].forEach(id => { const el = $("#" + id); el.disabled = h; if (h) el.checked = false; });
+  };
+  $("#optHurdle").addEventListener("change", syncHurdle); syncHurdle();
+  const busy = on => { const b = $("#setupStart"); b.disabled = on; b.textContent = on ? "Loading…" : (initial ? "Start game" : "Start new game"); };
+  const go = async () => {
+    const p = parseCode($("#setupSeed").value), len = p.len || +$("#setupLen").value;
+    busy(true);
+    try { await loadLen(len); } catch (e) { busy(false); toast("Couldn't load the " + len + "-letter word list"); return; }
+    settings = { max: f.max, len, greens: $("#optGreen").checked, yellows: $("#optYellow").checked, anyWord: $("#optAny").checked, contrast: $("#optContrast").checked, hurdle: $("#optHurdle").checked, spellCounts: settings.spellCounts, spellCommon: settings.spellCommon };
+    store.set("wc-settings", settings);
+    applySettings(); closeSheet();
+    start(p.seed || newSeed());
+  };
+  $("#setupStart").onclick = go;
+  $("#setupSeed").addEventListener("keydown", e => { if (e.key === "Enter") go(); });
+  if ($("#setupResume")) $("#setupResume").onclick = async () => {
+    const len = saved.len || 5;
+    try { await loadLen(len); } catch (e) { toast("Couldn't load the " + len + "-letter word list"); return; }
+    settings = Object.assign({}, settings, { max: saved.max || 6, len, hurdle: !!saved.hurdle });
+    applySettings(); closeSheet(); start(saved.seed);
+  };
+  if ($("#setupCancel")) $("#setupCancel").onclick = closeSheet;
+  $("#setupStart").focus();
+}
+
+/* ---- input ---- */
+document.addEventListener("keydown", e => {
+  if (e.ctrlKey || e.metaKey || e.altKey || view !== "play" || /^(INPUT|TEXTAREA)$/.test(e.target.tagName)) return;
+  if (!$("#sheet").hidden) { if (e.key === "Escape") closeSheet(); return; }
+  if (e.key === "Enter") { if (document.activeElement && document.activeElement.tagName === "BUTTON" && !document.activeElement.classList.contains("key")) return; e.preventDefault(); submit(); }
+  else if (e.key === "Backspace") backspace();
+  else if (/^[a-zA-Z]$/.test(e.key)) typeLetter(e.key.toLowerCase());
+});
+$("#kb").addEventListener("click", e => {
+  const b = e.target.closest(".key"); if (!b || !b.dataset.k) return;
+  b.blur();
+  const k = b.dataset.k;
+  if (k === "enter") submit(); else if (k === "back") backspace(); else typeLetter(k);
+});
+$("#btnStats").onclick = openSheet;
+$("#btnNew").onclick = () => newGame();
+$("#btnSet").onclick = () => openSetup(false);
+$("#seedBtn").onclick = () => {
+  const p = $("#seedPanel"); p.hidden = !p.hidden;
+  $("#seedBtn").setAttribute("aria-expanded", String(!p.hidden));
+  if (!p.hidden) { $("#seedIn").value = code(); $("#seedIn").select(); }
+};
+function seedGo() { goSeed($("#seedIn").value); $("#seedPanel").hidden = true; $("#seedBtn").setAttribute("aria-expanded", "false"); }
+$("#seedGo").onclick = seedGo;
+$("#seedIn").addEventListener("keydown", e => { if (e.key === "Enter") seedGo(); });
+$("#seedCopy").onclick = () => {
+  const ok = () => toast("Seed copied");
+  const fb = () => { $("#seedIn").value = code(); $("#seedIn").select(); toast("Select and copy the seed"); };
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(code()).then(ok, fb); else fb();
+};
+
+/* =========================================================
+   ANALYTICS
+   To add another analysis, call registerAnalysis({ id, group, title, blurb, render(el, ctx) }).
+   - id: lowercase letters, digits and hyphens (it becomes the #analytics-<id> link)
+   - group: heading its chip sits under ("Word list" today; a future "Your games" group slots in the same way)
+   - blurb: a string, or a function of ctx that returns one
+   - render: fills `el`. ctx = { words, N, len } for the word length chosen on the page.
+   Helpers: memo(key, fn) caches heavy work (start keys with `${ctx.len}:`), base(ctx) has per-letter counts, barRow() and seg() draw common pieces.
+   ========================================================= */
+const AZ = "abcdefghijklmnopqrstuvwxyz";
+const ANALYSES = [];
+function registerAnalysis(a) { ANALYSES.push(a); }
+const _memo = {};
+function memo(k, fn) { return k in _memo ? _memo[k] : (_memo[k] = fn()); }
+const pctOf = (v, n, d = 1) => (100 * v / n).toFixed(d) + "%";
+
+function base(ctx) {
+  return memo(ctx.len + ":base", () => {
+    const L = ctx.len, contain = {}, total = {}, pos = {};
+    for (const l of AZ) { contain[l] = 0; total[l] = 0; pos[l] = Array(L).fill(0); }
+    for (const w of ctx.words) {
+      const seen = new Set();
+      for (let i = 0; i < L; i++) { total[w[i]]++; pos[w[i]][i]++; seen.add(w[i]); }
+      seen.forEach(l => contain[l]++);
+    }
+    return { contain, total, pos };
+  });
+}
+
+function barRow(label, frac, text) {
+  return `<div class="brow"><span class="bl">${label}</span><div class="bt"><div class="bf" style="width:${Math.max(0, frac * 100).toFixed(1)}%"></div></div><span class="bv">${text}</span></div>`;
+}
+function seg(act, current, options) {
+  return `<div class="seg" role="group">` + options.map(([v, label]) =>
+    `<button type="button" data-act="${act}" data-val="${v}" aria-pressed="${v === current}">${label}</button>`).join("") + `</div>`;
+}
+function onAct(el, fn) {
+  el.onclick = e => { const b = e.target.closest("[data-act]"); if (b && el.contains(b)) fn(b.dataset.act, b.dataset.val); };
+}
+
+registerAnalysis({
+  id: "letter-frequency", group: "Word list", title: "Letter frequency",
+  blurb: ctx => `How often each letter shows up across all ${ctx.N.toLocaleString()} words.`,
+  render(el, ctx) {
+    let metric = "contain";
+    const draw = () => {
+      const b = base(ctx);
+      const data = AZ.split("").map(l => ({ l, v: metric === "contain" ? b.contain[l] : b.total[l] })).sort((x, y) => y.v - x.v);
+      el.innerHTML = seg("metric", metric, [["contain", "Words containing"], ["total", "All occurrences"]]) +
+        `<div class="bars">` + data.map(d => barRow(d.l, d.v / data[0].v, metric === "contain" ? pctOf(d.v, ctx.N) : d.v.toLocaleString())).join("") + `</div>`;
+    };
+    onAct(el, (a, v) => { metric = v; draw(); });
+    draw();
+  }
+});
+
+registerAnalysis({
+  id: "position-heatmap", group: "Word list", title: "Position heatmap",
+  blurb: "Share of all words that have each letter in each position. Darker means more common.",
+  render(el, ctx) {
+    let sort = "az";
+    const draw = () => {
+      const b = base(ctx);
+      let letters = AZ.split("");
+      if (sort === "freq") letters.sort((x, y) => b.contain[y] - b.contain[x]);
+      let max = 0; letters.forEach(l => b.pos[l].forEach(v => { if (v > max) max = v; }));
+      el.innerHTML = seg("sort", sort, [["az", "A to Z"], ["freq", "Most common first"]]) +
+        `<div class="tscroll"><table class="heat"><thead><tr><th></th>${b.pos.a.map((_, i) => `<th>${ordinal(i)}</th>`).join("")}</tr></thead><tbody>` +
+        letters.map(l => `<tr><th class="rl">${l}</th>${b.pos[l].map(v => `<td style="--i:${(v / max).toFixed(3)}">${(100 * v / ctx.N).toFixed(1)}</td>`).join("")}</tr>`).join("") +
+        `</tbody></table></div><p class="help">Cells show the percent of words. The strongest cell is ${(100 * max / ctx.N).toFixed(1)}%.</p>`;
+    };
+    onAct(el, (a, v) => { sort = v; draw(); });
+    draw();
+  }
+});
+
+registerAnalysis({
+  id: "letter-explorer", group: "Word list", title: "Letter explorer",
+  blurb: "Pick a letter to see where it lands, what it appears with, and which words use it.",
+  render(el, ctx) {
+    let ch = "e", P = 0;
+    const draw = () => {
+      const b = base(ctx);
+      const hasL = ctx.words.filter(w => w.includes(ch));
+      const twice = hasL.filter(w => w.split(ch).length > 2).length;
+      const co = {};
+      hasL.forEach(w => new Set(w).forEach(x => { if (x !== ch) co[x] = (co[x] || 0) + 1; }));
+      const top = Object.entries(co).sort((x, y) => y[1] - x[1]).slice(0, 6);
+      const matches = P ? ctx.words.filter(w => w[P - 1] === ch) : hasL;
+      const step = Math.max(1, Math.floor(matches.length / 30));
+      const sample = [];
+      for (let i = 0; i < matches.length && sample.length < 30; i += step) sample.push(matches[i]);
+      const pos = b.pos[ch], maxPos = Math.max(1, ...pos), best = pos.indexOf(Math.max(...pos));
+      const U = ch.toUpperCase();
+      el.innerHTML =
+        `<div class="lgrid">${AZ.split("").map(l => `<button type="button" class="lbtn" data-act="letter" data-val="${l}" aria-pressed="${l === ch}">${l}</button>`).join("")}</div>` +
+        `<div class="tiles4"><div><b>${pctOf(hasL.length, ctx.N)}</b><span>Words with ${U}</span></div><div><b>${b.total[ch].toLocaleString()}</b><span>Total occurrences</span></div><div><b>${twice.toLocaleString()}</b><span>Words with 2+ ${U}</span></div><div><b>${ordinal(best)}</b><span>Most common spot</span></div></div>` +
+        `<div class="cols2"><div><p class="sub2">Position of ${U} (click to filter words)</p><div class="bars" style="--lw:44px;--vw:110px">` +
+        pos.map((v, i) => `<button type="button" class="brow" data-act="pos" data-val="${i + 1}" aria-pressed="${P === i + 1}"><span class="bl">${ordinal(i)}</span><div class="bt"><div class="bf" style="width:${(100 * v / maxPos).toFixed(1)}%"></div></div><span class="bv">${v.toLocaleString()} · ${b.total[ch] ? (100 * v / b.total[ch]).toFixed(0) : 0}%</span></button>`).join("") +
+        `</div></div><div><p class="sub2">Most often seen with ${U}</p><div class="bars">` +
+        top.map(([x, n]) => barRow(x, n / top[0][1], (100 * n / hasL.length).toFixed(0) + "%")).join("") +
+        `</div></div></div>` +
+        `<div><p class="sub2">${matches.length.toLocaleString()} words ${P ? `with ${U} in position ${P}` : `containing ${U}`}${matches.length > sample.length ? " (a spread of " + sample.length + ")" : ""}</p><div class="words">${sample.map(w => `<span>${w}</span>`).join("")}</div></div>`;
+    };
+    onAct(el, (a, v) => { if (a === "letter") { ch = v; P = 0; } else P = P === +v ? 0 : +v; draw(); });
+    draw();
+  }
+});
+
+registerAnalysis({
+  id: "vowels-and-repeats", group: "Word list", title: "Vowels and repeats",
+  blurb: "How many vowels words carry, how many different letters they use, and which double letters turn up.",
+  render(el, ctx) {
+    const L = ctx.len, N = ctx.N;
+    const d = memo(L + ":vr", () => {
+      const vowel = Array(L + 1).fill(0), uniq = Array(L + 1).fill(0), dbl = {};
+      ctx.words.forEach(w => {
+        let v = 0; for (const c of w) if ("aeiou".includes(c)) v++;
+        vowel[v]++; uniq[new Set(w).size]++;
+        for (let i = 0; i < L - 1; i++) if (w[i] === w[i + 1]) dbl[w[i] + w[i]] = (dbl[w[i] + w[i]] || 0) + 1;
+      });
+      return { vowel, uniq, dbl };
+    });
+    const dtop = Object.entries(d.dbl).sort((x, y) => y[1] - x[1]).slice(0, 8);
+    const vmax = Math.max(...d.vowel), umax = Math.max(...d.uniq);
+    const uniqRows = []; for (let i = 1; i <= L; i++) uniqRows.push(i);
+    el.innerHTML = `<div class="cols2">` +
+      `<div><p class="sub2">Vowels per word (A E I O U)</p><div class="bars">${d.vowel.map((n, i) => barRow(i, n / vmax, pctOf(n, N))).join("")}</div></div>` +
+      `<div><p class="sub2">Different letters per word</p><div class="bars">${uniqRows.map(i => barRow(i, d.uniq[i] / umax, pctOf(d.uniq[i], N))).join("")}</div></div>` +
+      `<div><p class="sub2">Most common double letters</p><div class="bars">${dtop.length ? dtop.map(([k, n]) => barRow(k, n / dtop[0][1], n.toLocaleString())).join("") : "<p class='help'>None found.</p>"}</div></div></div>` +
+      `<p class="help">${pctOf(N - d.uniq[L], N)} of words repeat at least one letter.</p>`;
+  }
+});
+
+registerAnalysis({
+  id: "starter-words", group: "Word list", title: "Starter words",
+  blurb: "Words made of different letters that are each common across the list. This is a simple letter-coverage ranking, not a solver.",
+  render(el, ctx) {
+    const res = memo(ctx.len + ":starters", () => {
+      const b = base(ctx), list = []; let best = 0;
+      ctx.words.forEach(w => { const s = new Set(w); if (s.size > best) { best = s.size; list.length = 0; } if (s.size === best) {
+        let sc = 0; s.forEach(l => { sc += b.contain[l] / ctx.N * 100; }); list.push([w, sc / best]);
+      } });
+      list.sort((x, y) => y[1] - x[1]);
+      return { best, top: list.slice(0, 15) };
+    });
+    const top = res.top;
+    el.innerHTML = (res.best < ctx.len ? `<p class="help">No word at this length uses all different letters, so these use ${res.best} different letters.</p>` : "") +
+      `<p class="sub2">Average share of words that contain each letter</p><div class="bars" style="--lw:${Math.min(180, Math.max(64, ctx.len * 12 + 10))}px;--vw:56px">` +
+      top.map(([w, s]) => barRow(w, s / top[0][1], s.toFixed(1) + "%")).join("") + `</div>`;
+  }
+});
+
+let aLen = null, curAnalysis = null;
+function renderData(id) {
+  if (aLen === null) aLen = settings.len;
+  const a = ANALYSES.find(x => x.id === id) || ANALYSES[0];
+  curAnalysis = a.id;
+  const groups = [];
+  ANALYSES.forEach(x => { if (!groups.includes(x.group)) groups.push(x.group); });
+  $("#chips").innerHTML = groups.map(g => `<div class="chips"><span class="grp">${g}</span>` +
+    ANALYSES.filter(x => x.group === g).map(x => `<a class="chip" href="#analytics-${x.id}" aria-current="${x.id === a.id ? "page" : "false"}">${x.title}</a>`).join("") + `</div>`).join("");
+  $("#dataLenSel").value = String(aLen);
+  const reqLen = aLen;
+  $("#dataCard").innerHTML = `<h3>${a.title}</h3><p class="help">Loading word list…</p>`;
+  loadLen(reqLen).then(ds => {
+    if (aLen !== reqLen || curAnalysis !== a.id) return;
+    const ctx = { words: ds.all, N: ds.all.length, len: reqLen };
+    $("#dataMeta").textContent = `Computed from the ${ctx.N.toLocaleString()} ${reqLen}-letter words in the list.`;
+    $("#dataCard").innerHTML = `<h3>${a.title}</h3><p class="help">${typeof a.blurb === "function" ? a.blurb(ctx) : a.blurb}</p><div class="abody" id="abody"></div>`;
+    a.render($("#abody"), ctx);
+  }, () => {
+    if (aLen === reqLen) $("#dataCard").innerHTML = `<h3>${a.title}</h3><p class="help">Couldn't load the ${reqLen}-letter word list. Try another length.</p>`;
+  });
+}
+document.querySelectorAll("#dataLenSel, #sLenSel").forEach(s => { s.innerHTML = AVAILABLE_LENS.map(n => `<option value="${n}">${n} letters</option>`).join(""); });
+$("#dataLenSel").addEventListener("change", e => { aLen = +e.target.value; renderData(curAnalysis); });
+
+/* =========================================================
+   SOLVER
+   Green = exact spot, yellow = in the word but not in that spot, gray = not in the word.
+   ========================================================= */
+(function () {
+  const gWrap = $("#gBox"), yWrap = $("#yBox"), grayIn = $("#grayIn"), out = $("#solveOut"), lenSel = $("#sLenSel");
+  const gIns = [], yIns = [];
+  let L = 5, ds = null, showAll = false, pending = 0;
+  const clean = s => s.toLowerCase().replace(/[^a-z]/g, "");
+
+  function build(len) {
+    L = len; gWrap.innerHTML = ""; yWrap.innerHTML = ""; gIns.length = 0; yIns.length = 0;
+    gWrap.style.setProperty("--len", len); yWrap.style.setProperty("--len", len);
+    for (let i = 0; i < len; i++) {
+      const g = document.createElement("input");
+      g.className = "sin g"; g.id = "gIn" + i; g.type = "text"; g.maxLength = 1; g.autocomplete = "off"; g.spellcheck = false;
+      g.setAttribute("aria-label", "Green letter, position " + (i + 1));
+      gWrap.appendChild(g); gIns.push(g);
+      const y = document.createElement("input");
+      y.className = "sin"; y.id = "yIn" + i; y.type = "text"; y.maxLength = len; y.autocomplete = "off"; y.spellcheck = false;
+      y.setAttribute("aria-label", "Yellow letters, position " + (i + 1));
+      yWrap.appendChild(y); yIns.push(y);
+      g.addEventListener("input", () => {
+        g.value = clean(g.value).slice(0, 1); g.classList.toggle("has", !!g.value);
+        if (g.value && i < len - 1) gIns[i + 1].focus();
+        run();
+      });
+      g.addEventListener("keydown", e => { if (e.key === "Backspace" && !g.value && i > 0) gIns[i - 1].focus(); if (e.key === "Enter") run(); });
+      g.addEventListener("focus", () => g.select());
+      y.addEventListener("input", () => { y.value = [...new Set(clean(y.value))].join(""); y.classList.toggle("has", !!y.value); run(); });
+      y.addEventListener("keydown", e => { if (e.key === "Enter") run(); });
+    }
+  }
+  function select(len) {
+    const token = ++pending;
+    lenSel.value = String(len); build(len); ds = null; showAll = false;
+    out.innerHTML = `<p class="help">Loading word list…</p>`;
+    loadLen(len).then(d => { if (token === pending) { ds = d; run(); } },
+      () => { if (token === pending) out.innerHTML = `<h3>Couldn't load words</h3><p class="help">The ${len}-letter word list didn't load. Try another length.</p>`; });
+  }
+  lenSel.addEventListener("change", () => select(+lenSel.value));
+  grayIn.addEventListener("input", () => { grayIn.value = [...new Set(clean(grayIn.value))].join(""); run(); });
+  grayIn.addEventListener("keydown", e => { if (e.key === "Enter") run(); });
+  $("#solveBtn").onclick = () => run();
+  $("#clearBtn").onclick = () => {
+    [...gIns, ...yIns].forEach(el => { el.value = ""; el.classList.remove("has"); });
+    grayIn.value = ""; showAll = false; run(); gIns[0].focus();
+  };
+  onAct(out, a => { if (a === "all") { showAll = true; run(); } });
+
+  function run() {
+    if (!ds) return;
+    const g = gIns.map(i => i.value), y = yIns.map(i => [...i.value]);
+    const gray = new Set(grayIn.value);
+    const min = {};
+    g.forEach(l => { if (l) min[l] = (min[l] || 0) + 1; });
+    const yl = new Set(); y.forEach(a => a.forEach(l => yl.add(l)));
+    yl.forEach(l => { min[l] = (min[l] || 0) + 1; });
+    const anyClue = g.some(Boolean) || yl.size > 0 || gray.size > 0;
+
+    const cands = ds.all.filter(w => {
+      for (let i = 0; i < L; i++) {
+        if (g[i] && w[i] !== g[i]) return false;
+        if (y[i].includes(w[i])) return false;
+      }
+      const cnt = {}; for (const c of w) cnt[c] = (cnt[c] || 0) + 1;
+      for (const l in min) if ((cnt[l] || 0) < min[l]) return false;
+      for (const l of gray) if ((cnt[l] || 0) > (min[l] || 0)) return false;
+      return true;
+    });
+
+    if (!cands.length) {
+      out.innerHTML = `<h3>No words match</h3><p class="help">Nothing in the list fits these clues. Check for a letter in the wrong box, or a gray letter that is also green or yellow.</p>`;
+      return;
+    }
+    const n = cands.length;
+    const contain = {};
+    cands.forEach(w => new Set(w).forEach(l => { contain[l] = (contain[l] || 0) + 1; }));
+    const known = new Set(Object.keys(min));
+    const ranked = cands.map(w => {
+      let s = 0; new Set(w).forEach(l => { if (!known.has(l)) s += contain[l] / n; });
+      return [w, s];
+    }).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).map(x => x[0]);
+    const letters = Object.entries(contain).filter(([l]) => !known.has(l)).sort((a, b) => b[1] - a[1]).slice(0, 10);
+    const shown = showAll ? ranked : ranked.slice(0, 150);
+
+    let html = `<h3>${n.toLocaleString()} possible ${n === 1 ? "word" : "words"}</h3>`;
+    if (!anyClue) html += `<p class="help">This is every word in the list. Add clues above to narrow it down.</p>`;
+    if (n === 1) html += `<p class="help">Only one word fits. That is your answer.</p>`;
+    html += `<div class="cols2"><div><p class="sub2">Best possible letters</p>` +
+      (letters.length ? `<div class="bars">${letters.map(([l, c]) => barRow(l, c / letters[0][1], (100 * c / n).toFixed(0) + "%")).join("")}</div>` : `<p class="help">No new letters left to test.</p>`) +
+      `</div><div><p class="sub2">Best next guesses</p><div class="words">${ranked.slice(0, 6).map((w, i) => `<span class="${i === 0 ? "best" : ""}">${w}</span>`).join("")}</div>` +
+      `<p class="help">Ranked by how many new letters each word shares with the words still in play.</p></div></div>` +
+      `<div><p class="sub2">Possible words (best first)</p><div class="words">${shown.map(w => `<span>${w}</span>`).join("")}</div>` +
+      (!showAll && n > shown.length ? `<div class="srow" style="margin-top:12px"><button class="pill" type="button" data-act="all">Show all ${n.toLocaleString()}</button></div>` : "") + `</div>`;
+    out.innerHTML = html;
+  }
+  select(settings.len);
+})();
+
+/* =========================================================
+   SPELLDLE
+   A letter wheel plus a list of hidden words. Spell words from the wheel to uncover them.
+   Words with 3+ letters that are in the word list but not on the list count as bonus words.
+   The same puzzle code (seed-letters, like abc123-6) always builds the same puzzle.
+   ========================================================= */
+/* spell:pure-start */
+const SPD = {}, SPP = {};
+function spData(n) {
+  if (SPD[n]) return Promise.resolve(SPD[n]);
+  if (!SPP[n]) SPP[n] = fetchList(n).then(arr => (SPD[n] = { arr, set: new Set(arr) })).catch(e => { delete SPP[n]; throw e; });
+  return SPP[n];
+}
+function spLoad(L) { const ps = []; for (let n = 3; n <= L; n++) ps.push(spData(n)); return Promise.all(ps); }
+function spCounts(w) { const c = {}; for (const ch of w) c[ch] = (c[ch] || 0) + 1; return c; }
+function spFits(w, base) {
+  const c = {};
+  for (const ch of w) { c[ch] = (c[ch] || 0) + 1; if (c[ch] > (base[ch] || 0)) return false; }
+  return true;
+}
+function spShuffle(a, rng) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+
+const SP_B36 = "0123456789abcdefghijk";
+const SP_PRESETS = { short: { 3: 3, 4: 3, 5: 2 }, standard: { 3: 4, 4: 4, 5: 3, 6: 1 }, long: { 3: 4, 4: 5, 5: 5, 6: 4, 7: 3, 8: 1 } };
+function spCfgStr(counts) { let s = ""; for (let n = 3; n <= 18; n++) s += SP_B36[Math.min(20, counts[n] || 0)]; return s.replace(/0+$/, ""); }
+function spCfgParse(str) {
+  if (!/^[0-9a-k]{1,16}$/.test(str)) return null;
+  const counts = {}; for (let i = 0; i < str.length; i++) counts[i + 3] = SP_B36.indexOf(str[i]);
+  return spCfgStr(counts) ? counts : null;
+}
+function spMakeCode(seed, counts, common) { return seed + "-" + spCfgStr(counts) + (common ? "" : "x"); }
+function spMaxLen(counts) { let L = 0; for (let n = 3; n <= 18; n++) if (counts[n] > 0) L = n; return L; }
+
+function spGen(seedStr, counts, com) {
+  const cfg = spCfgStr(counts), L = spMaxLen(counts);
+  const rng = mulberry32(hashSeed("spell:" + seedStr + ":" + cfg + (com ? "c" : ""))); rng();
+  const pool = n => (com ? com[n] || [] : SPD[n].arr);
+  // With common words only, a wheel length that has no common word falls back to the full list for its long word.
+  const baseList = pool(L).length ? pool(L) : SPD[L].arr;
+  let best = null;
+  for (let a = 0; a < 60; a++) {
+    const base = baseList[Math.floor(rng() * baseList.length)], bc = spCounts(base), byLen = {};
+    for (let n = 3; n <= L; n++) { byLen[n] = []; for (const w of pool(n)) if (w !== base && spFits(w, bc)) byLen[n].push(w); }
+    let deficit = 0;
+    for (let n = 3; n <= L; n++) { const need = (counts[n] || 0) - (n === L ? 1 : 0); if (need > byLen[n].length) deficit += need - byLen[n].length; }
+    if (!best || deficit < best.deficit) best = { base, byLen, deficit };
+    if (deficit === 0) break;
+  }
+  const words = [];
+  for (let n = 3; n <= L; n++) {
+    const need = (counts[n] || 0) - (n === L ? 1 : 0), pick = need > 0 ? spShuffle(best.byLen[n], rng).slice(0, need) : [];
+    if (n === L) pick.push(best.base);
+    pick.sort().forEach(w => words.push({ w }));
+  }
+  return { seed: seedStr, L, cfg, code: spMakeCode(seedStr, counts, !!com), common: !!com, base: best.base, letters: [...best.base], words, deficit: best.deficit };
+}
+/* spell:pure-end */
+let SPCOM = null, SPCOMP = null, SPCOMSET = null;
+function spCommon() {
+  if (SPCOM) return Promise.resolve(SPCOM);
+  if (!SPCOMP) SPCOMP = loadData("common-words.js", "common")
+    .then(d => { SPCOMSET = {}; for (const n in d) SPCOMSET[n] = new Set(d[n]); return (SPCOM = d); }).catch(e => { SPCOMP = null; throw e; });
+  return SPCOMP;
+}
+const SP_COMMON_MAX = 17;
+
+const SPELL = { puzzle: null, found: new Set(), bonus: [], hinted: new Set(), hints: 0, gaveUp: false, sel: [], order: [], loading: "", pos: [] };
+function spParse(raw) {
+  const s = (raw || "").toLowerCase().replace(/[^a-z0-9-]/g, ""), i = s.indexOf("-");
+  const tail = i < 0 ? "" : s.slice(i + 1), all = tail.endsWith("x");
+  return { seed: (i < 0 ? s : s.slice(0, i)).slice(0, 16), counts: i < 0 ? null : spCfgParse(all ? tail.slice(0, -1) : tail), common: !all };
+}
+function spSave() {
+  const P = SPELL.puzzle; if (!P) return;
+  store.set("wc-spell", { code: P.code, found: [...SPELL.found], bonus: SPELL.bonus, hinted: [...SPELL.hinted], hints: SPELL.hints, gaveUp: SPELL.gaveUp });
+}
+const spDone = () => SPELL.puzzle && (SPELL.gaveUp || SPELL.found.size === SPELL.puzzle.words.length);
+
+const wkUrl = w => "https://en.wiktionary.org/wiki/" + encodeURIComponent(w);
+function spBuildGrid() {
+  const P = SPELL.puzzle, g = $("#spGrid");
+  g.innerHTML = ""; SPELL.cellEls = {}; SPELL.linkEls = {};
+  const lens = [...new Set(P.words.map(x => x.w.length))];
+  const cs = Math.max(13, Math.min(30, Math.floor(310 / P.L)));
+  g.style.setProperty("--cs", cs + "px");
+  lens.forEach(n => {
+    const col = document.createElement("div"); col.className = "sgrp";
+    P.words.forEach((x, wi) => {
+      if (x.w.length !== n) return;
+      const row = document.createElement("div"); row.className = "swd";
+      for (let i = 0; i < n; i++) { const c = document.createElement("div"); c.className = "sc"; row.appendChild(c); SPELL.cellEls[wi + "," + i] = c; }
+      const a = document.createElement("a");
+      a.className = "wk"; a.href = wkUrl(x.w); a.target = "_blank"; a.rel = "noopener noreferrer"; a.textContent = "meaning ↗"; a.hidden = true;
+      a.setAttribute("aria-label", "Look up " + x.w + " on Wiktionary");
+      row.appendChild(a); SPELL.linkEls[wi] = a;
+      col.appendChild(row);
+    });
+    g.appendChild(col);
+  });
+}
+function spBuildWheel() {
+  const w = $("#spWheel");
+  w.querySelectorAll(".wl").forEach(e => e.remove());
+  const n = SPELL.order.length; SPELL.pos = [];
+  w.style.setProperty("--wn", Math.min(18, 100 * 2 * Math.PI * 0.36 / n * 0.82).toFixed(2));
+  SPELL.order.forEach((ch, i) => {
+    const a = -Math.PI / 2 + i * 2 * Math.PI / n, x = 50 + 36 * Math.cos(a), y = 50 + 36 * Math.sin(a);
+    SPELL.pos.push([x, y]);
+    const d = document.createElement("div");
+    d.className = "wl"; d.dataset.i = i; d.textContent = ch; d.style.left = x + "%"; d.style.top = y + "%";
+    w.appendChild(d);
+  });
+  SPELL.sel = []; spSelUpdate();
+}
+function spSelUpdate() {
+  const letters = SPELL.sel.map(i => SPELL.order[i]).join("");
+  $("#spPreview").textContent = letters;
+  document.querySelectorAll("#spWheel .wl").forEach(e => e.classList.toggle("picked", SPELL.sel.includes(+e.dataset.i)));
+  $("#spPoly").setAttribute("points", SPELL.sel.length > 1 ? SPELL.sel.map(i => SPELL.pos[i].join(",")).join(" ") : "");
+}
+function spRefresh() {
+  const P = SPELL.puzzle;
+  P.words.forEach((x, wi) => {
+    const found = SPELL.found.has(x.w);
+    SPELL.linkEls[wi].hidden = !(found || SPELL.gaveUp);
+    for (let i = 0; i < x.w.length; i++) {
+      const el = SPELL.cellEls[wi + "," + i], was = el.classList.contains("on");
+      const hint = SPELL.hinted.has(wi + "," + i) && !found;
+      el.textContent = found || hint || SPELL.gaveUp ? x.w[i] : "";
+      el.className = "sc" + (found ? " on" : hint ? " hint" : SPELL.gaveUp ? " miss" : "");
+      el.style.animation = found && was ? "none" : "";
+    }
+  });
+  $("#spStat").textContent = `${SPELL.found.size} of ${P.words.length} words · ${SPELL.bonus.length} bonus · ${SPELL.hints} ${SPELL.hints === 1 ? "hint" : "hints"}`;
+  $("#spBonusBox").hidden = !SPELL.bonus.length;
+  $("#spBonus").innerHTML = SPELL.bonus.map(w => `<a href="${wkUrl(w)}" target="_blank" rel="noopener noreferrer" title="Look up ${w} on Wiktionary">${w}</a>`).join("");
+  $("#spSeedBtn").textContent = "Seed · " + P.code;
+  $("#spGiveUp").hidden = spDone();
+  ["spHint", "spShuffle", "spClear", "spEnter"].forEach(id => { $("#" + id).disabled = !!spDone() && id !== "spShuffle"; });
+}
+function spBad(msg) {
+  toast(msg);
+  const p = $("#spPreview"); p.classList.remove("shake"); void p.offsetWidth; p.classList.add("shake");
+}
+function spSubmit() {
+  const P = SPELL.puzzle; if (!P || spDone()) return;
+  const w = SPELL.sel.map(i => SPELL.order[i]).join("");
+  if (!w) return;
+  if (w.length < 3) { SPELL.sel = []; spSelUpdate(); return spBad("Words need 3 or more letters"); }
+  const inGrid = P.words.some(x => x.w === w);
+  if (inGrid && SPELL.found.has(w)) { SPELL.sel = []; spSelUpdate(); return spBad("Already found"); }
+  if (!inGrid && SPELL.bonus.includes(w)) { SPELL.sel = []; spSelUpdate(); return spBad("Already found"); }
+  if (inGrid) {
+    SPELL.found.add(w); toast("Nice!");
+  } else if ((SPD[w.length] && SPD[w.length].set.has(w)) || (SPCOMSET && SPCOMSET[w.length] && SPCOMSET[w.length].has(w))) {
+    SPELL.bonus.push(w); toast("Bonus word!");
+  } else { SPELL.sel = []; spSelUpdate(); return spBad("Not in word list"); }
+  SPELL.sel = []; spSelUpdate(); spSave(); spRefresh();
+  if (spDone()) setTimeout(spWin, 700);
+}
+function spWin() {
+  const P = SPELL.puzzle, sh = $("#sheet");
+  sh.innerHTML = `<div class="panel" role="dialog" aria-modal="true" aria-label="Puzzle solved"><h2>${SPELL.gaveUp ? "Answers revealed" : "Puzzle solved"}</h2>` +
+    `<div class="nums"><div><b>${SPELL.found.size}/${P.words.length}</b><span>Words</span></div><div><b>${SPELL.bonus.length}</b><span>Bonus</span></div><div><b>${SPELL.hints}</b><span>Hints</span></div><div><b>${P.L}</b><span>Letters</span></div></div>` +
+    `<div class="reveal-word">The long word was <b>${P.base}</b></div>` +
+    `<div class="words" style="justify-content:center">${P.words.map(x => `<a href="${wkUrl(x.w)}" target="_blank" rel="noopener noreferrer" title="Look up ${x.w} on Wiktionary">${x.w}</a>`).join("")}</div>` +
+    `<p class="help" style="text-align:center;margin:0">Tap a word to see its meaning on Wiktionary.</p>` +
+    `<div class="actions">${SPELL.gaveUp ? "" : '<button class="pill primary" id="spShare" type="button">Share</button>'}<button class="pill" id="spAgain" type="button">New puzzle</button><button class="pill" id="spClose" type="button">Close</button></div></div>`;
+  sh.hidden = false;
+  $("#spClose").onclick = closeSheet;
+  $("#spAgain").onclick = () => { closeSheet(); startSpell(spMakeCode(newSeed(), settings.spellCounts, settings.spellCommon)); };
+  if ($("#spShare")) $("#spShare").onclick = () => {
+    const txt = `Spelldle seed ${P.code}\n${SPELL.found.size}/${P.words.length} words · ${SPELL.bonus.length} bonus · ${SPELL.hints} ${SPELL.hints === 1 ? "hint" : "hints"}`;
+    const fb = () => { const ta = document.createElement("textarea"); ta.value = txt; ta.style.cssText = "width:100%;height:80px"; $(".panel").appendChild(ta); ta.select(); toast("Select and copy the result"); };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt).then(() => toast("Copied to clipboard"), fb); else fb();
+  };
+  $("#spClose").focus();
+}
+function spHint() {
+  const P = SPELL.puzzle; if (!P || spDone()) return;
+  const open = [];
+  P.words.forEach((x, wi) => { if (SPELL.found.has(x.w)) return; for (let i = 0; i < x.w.length; i++) { const k = wi + "," + i; if (!SPELL.hinted.has(k)) open.push(k); } });
+  if (!open.length) return toast("Every open letter is already showing");
+  SPELL.hinted.add(open[Math.floor(Math.random() * open.length)]); SPELL.hints++;
+  spSave(); spRefresh();
+}
+function spShuffleWheel() {
+  if (!SPELL.puzzle) return;
+  SPELL.order = spShuffle(SPELL.order.slice(), Math.random); spBuildWheel();
+}
+
+async function startSpell(raw) {
+  const p = spParse(raw), counts = p.counts || settings.spellCounts, common = p.counts ? p.common : settings.spellCommon;
+  const L = spMaxLen(counts), s = p.seed || newSeed(), cd = spMakeCode(s, counts, common);
+  if (SPELL.loading === cd) return;
+  SPELL.loading = cd;
+  $("#spStat").textContent = "Building puzzle…";
+  let com = null;
+  try { await spLoad(L); if (common) com = await spCommon(); } catch (e) { SPELL.loading = ""; $("#spStat").textContent = ""; toast("Couldn't load the word lists"); return; }
+  SPELL.loading = "";
+  await new Promise(r => setTimeout(r, 0));
+  const P = spGen(s, counts, com);
+  SPELL.puzzle = P; SPELL.found = new Set(); SPELL.bonus = []; SPELL.hinted = new Set(); SPELL.hints = 0; SPELL.gaveUp = false;
+  const sv = store.get("wc-spell", null);
+  if (sv && sv.code === cd) {
+    SPELL.found = new Set((sv.found || []).filter(w => P.words.some(x => x.w === w)));
+    SPELL.bonus = (sv.bonus || []).filter(w => typeof w === "string");
+    SPELL.hinted = new Set((sv.hinted || []).filter(k => { const m = /^(\d+),(\d+)$/.exec(k); return m && P.words[+m[1]] && +m[2] < P.words[+m[1]].w.length; }));
+    SPELL.hints = +sv.hints || 0; SPELL.gaveUp = !!sv.gaveUp;
+  }
+  SPELL.order = spShuffle([...P.letters], mulberry32(hashSeed("wheel:" + cd)));
+  spBuildGrid(); spBuildWheel(); spRefresh(); spSave();
+  if (location.hash.slice(1) !== "spelldle-" + cd) location.hash = "spelldle-" + cd;
+}
+
+(function () {
+  const wheel = $("#spWheel");
+  let drag = null;
+  const letterAt = (x, y) => { const el = document.elementFromPoint(x, y), b = el && el.closest && el.closest(".wl"); return b && wheel.contains(b) ? +b.dataset.i : -1; };
+  wheel.addEventListener("pointerdown", e => {
+    if (!SPELL.puzzle || spDone()) return;
+    const i = letterAt(e.clientX, e.clientY); if (i < 0) return;
+    e.preventDefault();
+    try { wheel.setPointerCapture(e.pointerId); } catch (err) {}
+    drag = { moved: false };
+    const s = SPELL.sel;
+    if (s.length && s[s.length - 1] === i) s.pop(); else if (!s.includes(i)) s.push(i);
+    spSelUpdate();
+  });
+  wheel.addEventListener("pointermove", e => {
+    if (!drag) return;
+    const i = letterAt(e.clientX, e.clientY); if (i < 0) return;
+    const s = SPELL.sel;
+    if (s.length >= 2 && s[s.length - 2] === i) { s.pop(); drag.moved = true; }
+    else if (!s.includes(i)) { s.push(i); drag.moved = true; }
+    spSelUpdate();
+  });
+  wheel.addEventListener("pointerup", () => { if (!drag) return; const m = drag.moved; drag = null; if (m && SPELL.sel.length >= 2) spSubmit(); });
+  wheel.addEventListener("pointercancel", () => { drag = null; });
+  $("#spShuffle").onclick = spShuffleWheel;
+  $("#spClear").onclick = () => { SPELL.sel = []; spSelUpdate(); };
+  $("#spEnter").onclick = spSubmit;
+  $("#spHint").onclick = spHint;
+  $("#spNew").onclick = () => startSpell(spMakeCode(newSeed(), settings.spellCounts, settings.spellCommon));
+  $("#spSet").onclick = () => openSpellSetup(false);
+  $("#spGiveUp").onclick = () => { if (!SPELL.puzzle || spDone()) return; SPELL.gaveUp = true; SPELL.sel = []; spSelUpdate(); spSave(); spRefresh(); spWin(); };
+  $("#spSeedBtn").onclick = () => {
+    if (!SPELL.puzzle) return;
+    const c = SPELL.puzzle.code;
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(c).then(() => toast("Seed copied"), () => toast(c)); else toast(c);
+  };
+  document.addEventListener("keydown", e => {
+    if (e.ctrlKey || e.metaKey || e.altKey || view !== "spell" || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
+    if (!$("#sheet").hidden) { if (e.key === "Escape") closeSheet(); return; }
+    if (!SPELL.puzzle || spDone()) return;
+    if (e.key === "Enter") { if (document.activeElement && document.activeElement.tagName === "BUTTON") return; e.preventDefault(); spSubmit(); }
+    else if (e.key === "Backspace") { SPELL.sel.pop(); spSelUpdate(); }
+    else if (e.key === " ") { if (document.activeElement && document.activeElement.tagName === "BUTTON") return; e.preventDefault(); spShuffleWheel(); }
+    else if (/^[a-zA-Z]$/.test(e.key)) {
+      const ch = e.key.toLowerCase(), i = SPELL.order.findIndex((c, idx) => c === ch && !SPELL.sel.includes(idx));
+      if (i >= 0) { SPELL.sel.push(i); spSelUpdate(); }
+    }
+  });
+})();
+
+function openSpellSetup(initial) {
+  const f = { counts: Object.assign({}, settings.spellCounts) };
+  const sv = store.get("wc-spell", null);
+  const canResume = initial && sv && sv.code && !sv.gaveUp && (sv.found || []).length + (sv.bonus || []).length > 0;
+  const sh = $("#sheet"), lens = []; for (let n = 3; n <= 18; n++) lens.push(n);
+  sh.innerHTML = `<div class="panel" role="dialog" aria-modal="true" aria-label="Spelldle setup"><h2>${initial ? "Game setup" : "Settings"}</h2>` +
+    `<p class="help" style="text-align:center">Your choices are saved for next time.</p>` + gameSeg("spell") +
+    `<p class="help" style="margin:0">Spell words from the wheel to uncover the hidden word list. Real words that aren't on the list count as bonus words. Use Hint or Show answers when you're stuck.</p>` +
+    `<div class="field"><label class="opt"><input type="checkbox" id="spCommon"${settings.spellCommon ? " checked" : ""}><span><b>Common words only</b><small>Pick the hidden words from about 10,000 everyday English words, including plurals and verb forms. Turn off to draw from the full list, which includes very obscure words. Bonus words always use the full list.</small></span></label></div>` +
+    `<div class="field"><span class="flabel">Presets</span><div class="seg" role="group">${[["short", "Short"], ["standard", "Standard"], ["long", "Long"]].map(([v, l]) => `<button type="button" data-preset="${v}" aria-pressed="false">${l}</button>`).join("")}</div></div>` +
+    `<div class="field"><span class="flabel">Words per length <small>The longest length you pick sets the wheel size</small></span><div class="cgrid">${lens.map(n => `<div class="crow"><span>${n} letters</span><div class="stp"><button type="button" data-step="${n}" data-d="-1" aria-label="Fewer ${n} letter words">−</button><output id="spc${n}">0</output><button type="button" data-step="${n}" data-d="1" aria-label="More ${n} letter words">+</button></div></div>`).join("")}</div>` +
+    `<p class="help" id="spSummary" style="margin:0"></p></div>` +
+    `<div class="field"><label class="flabel" for="spSetupSeed">Seed <small>Leave blank for a random puzzle.</small></label><input class="tin" id="spSetupSeed" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="40" style="max-width:none"></div>` +
+    `<div class="actions"><button class="pill primary" id="spSetupStart" type="button">${initial ? "Start puzzle" : "Start new puzzle"}</button>` +
+    (canResume ? '<button class="pill" id="spSetupResume" type="button">Resume puzzle</button>' : "") +
+    (!initial ? '<button class="pill" id="spSetupCancel" type="button">Cancel</button>' : "") + `</div></div>`;
+  sh.hidden = false;
+  const panel = sh.querySelector(".panel");
+  panel.querySelectorAll("[data-game]").forEach(b => b.onclick = () => openSetup(initial, b.dataset.game));
+  if (initial && LOAD_SPELL && SPELL.puzzle) $("#spSetupSeed").value = SPELL.puzzle.code;
+  const sync = () => {
+    let total = 0;
+    lens.forEach(n => { const v = f.counts[n] || 0; total += v; $("#spc" + n).textContent = v; });
+    const L = spMaxLen(f.counts), com = $("#spCommon").checked;
+    lens.forEach(n => { const off = com && n > SP_COMMON_MAX; panel.querySelectorAll(`[data-step="${n}"][data-d="1"]`).forEach(b => b.disabled = off); });
+    $("#spSummary").textContent = L && com && L > SP_COMMON_MAX ? "Common words only reaches 17 letters. Longer lengths use the full list for the long word." : L ? `${total} ${total === 1 ? "word" : "words"} on the list, wheel of ${L} letters. If the wheel's letters can't form enough words of a length, you get fewer.` : "Pick at least one length.";
+    $("#spSetupStart").disabled = !L;
+  };
+  panel.addEventListener("click", e => {
+    const st = e.target.closest("[data-step]");
+    if (st) { const n = +st.dataset.step; f.counts[n] = Math.max(0, Math.min(20, (f.counts[n] || 0) + +st.dataset.d)); sync(); return; }
+    const pr = e.target.closest("[data-preset]");
+    if (pr) { f.counts = Object.assign({}, SP_PRESETS[pr.dataset.preset]); sync(); }
+  });
+  $("#spCommon").addEventListener("change", sync);
+  sync();
+  const go = () => {
+    if (!spMaxLen(f.counts)) return;
+    const p = spParse($("#spSetupSeed").value), counts = p.counts || f.counts, common = p.counts ? p.common : $("#spCommon").checked;
+    settings = Object.assign({}, settings, { spellCounts: Object.assign({}, f.counts), spellCommon: $("#spCommon").checked });
+    store.set("wc-settings", settings);
+    closeSheet();
+    startSpell(spMakeCode(p.seed || newSeed(), counts, common));
+  };
+  $("#spSetupStart").onclick = go;
+  $("#spSetupSeed").addEventListener("keydown", e => { if (e.key === "Enter") go(); });
+  if ($("#spSetupResume")) $("#spSetupResume").onclick = () => { closeSheet(); startSpell(sv.code); };
+  if ($("#spSetupCancel")) $("#spSetupCancel").onclick = closeSheet;
+  $("#spSetupStart").focus();
+}
+
+/* ---- routing: #play (default) and #analytics-<id> ---- */
+let view = "play", bootP = null;
+function route() {
+  const h = location.hash.slice(1);
+  const isData = h.startsWith("analytics");
+  view = isData ? "data" : h === "solver" ? "solver" : h.startsWith("spelldle") ? "spell" : "play";
+  $("#viewPlay").hidden = view !== "play";
+  $("#viewSolver").hidden = view !== "solver";
+  $("#viewSpell").hidden = view !== "spell";
+  $("#seedBtn").hidden = view !== "play";
+  $("#viewData").hidden = view !== "data";
+  $("#hbtns").hidden = view !== "play";
+  $(".app").classList.toggle("wide", isData);
+  $(".app").classList.toggle("mid", view === "solver");
+  if (view === "solver") closeSheet();
+  if (view === "spell") {
+    const m = /^spelldle-([a-z0-9]+-[0-9a-k]{1,16}x?)$/.exec(h);
+    if (m) { if (!SPELL.puzzle || SPELL.puzzle.code !== m[1]) bootP = startSpell(m[1]); }
+    else if (!SPELL.puzzle) { const sv = store.get("wc-spell", null); bootP = startSpell(sv && sv.code ? sv.code : spMakeCode(newSeed(), settings.spellCounts, settings.spellCommon)); }
+  }
+  if (view === "play") {
+    const m = /^play-([a-z0-9-]+)$/.exec(h);
+    if (m) { if (m[1] !== code()) bootP = startCode(m[1]); }
+    else if (!seed) {
+      const sv = store.get("wc-game", null);
+      bootP = startCode(sv && sv.seed ? sv.seed + ((sv.len || 5) !== 5 ? "-" + sv.len : "") : newSeed());
+    }
+  }
+  document.querySelectorAll(".tab").forEach(t => t.setAttribute("aria-current", t.dataset.view === view ? "page" : "false"));
+  if (isData) { closeSheet(); renderData(h.slice("analytics-".length)); }
+}
+window.addEventListener("hashchange", route);
+
+route();
+if (view === "play" || view === "spell") Promise.resolve(bootP).then(() => openSetup(true));
+</script>
+
+</body></html>
